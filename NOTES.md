@@ -1,0 +1,105 @@
+# BREAKER — Open Issues Backlog (fix after Wave 1)
+
+> Collected while implementing `T01` (merged) and `T04` (branch `feat/T04-pessimistic-crdt`).
+> Each item lists **who must act** per `docs/ARCHITECTURE.md` ownership. Items touching `contracts/` need coordinator approval.
+> Legend: **[DEMO RISK]** can break a click in `docs/DEMO.md` · **[INTEGRATION]** must be handled when wiring Wave 2 · **[DOCS]** documentation drift only.
+
+---
+
+## 1. Demo-path risks
+
+### 1.1 [DEMO RISK] Radio code `G` decodes to `CRITICAL`, not `DOWN`
+- **Where:** `contracts/wireCodec.ts` → `decodeVoiceRadioCode()` (`case 'G': status = 'CRITICAL'`).
+- **Problem:** Act II (Click 5) ingests `BRK1-N002-G000-90D5` for the basement crew, which reported `DOWN · 0 min + GENERATOR`. Via radio, HQ gets `CRITICAL / 0 min`. The CRDT then reports pessimistic `CRITICAL/0m` instead of `DOWN/0m`.
+- **Impact:** If `T02` does not treat `CRITICAL` + `0 min` buffer as failing at `T+0`, Szpital Praski will not jump to `T+47m` when the radio path is used.
+- **Fix (pick one):** (a) contracts owner maps `G` to `DOWN` (the decoder already maps `R` to `DOWN`); or (b) `T02` treats `overriddenBufferMinutes === 0` as an immediate failure for any non-`UP` status. Add a `T14` demo-flow test for the radio path either way.
+- **Owner:** contracts owner (Eng 2, `wireCodec.ts`) + `T02`.
+
+### 1.2 [DEMO RISK] Radio-ingested events are always new parallel leaves
+- **Where:** `decodeVoiceRadioCode()` stamps `parentHash: 0`, `actorId: 999`, `wallTimeMs: now`.
+- **Problem:** The decoded event never equals the original QR frame (different `crc32`/`eventId`):
+  - If HQ receives the same report via QR **and** radio, the pump has **3 leaves** (2A, 2B, radio) and needs a 2-event resolve chain. This works, but the drawer shows 3 cards.
+  - Because `parentHash` is always `0`, any radio report on a node that already has history creates a dispute, even with no real conflict.
+- **Note:** The demo *relies* on `parentHash: 0` to conflict with Patrol #103. Re-stamping `parentHash = latestHeadHash` in `T10` would silently supersede 2A, and the conflict pill would never appear.
+- **Fix:** Decide the policy in `T10` (`ingestRadioCode`). Recommendation: keep `parentHash: 0`, and have the ConflictDrawer collapse leaves that carry identical `(status, bufferMinutes, requestedResource)` into one card.
+- **Owner:** `T10` + `T12` (ConflictDrawer).
+
+### 1.3 [INTEGRATION] Dispatch does not calm the cascade by itself (AC-09)
+- **Decision taken in T04:** `DISPATCH_INTERVENTION` only fills `ReconciledNodeState.dispatchedAssetIds`. It does **not** boost `overriddenBufferMinutes` and is not part of the causal DAG.
+- **Required:** `T10` must turn `dispatchedAssetIds` (plus `DEFAULT_EMERGENCY_ASSETS`) into `CascadeSimulationInput.hypotheticalPlacements` when calling `simulateCascade`. Otherwise the red arcs will not collapse after `ZADYSPOJ` (Click 8) and the `COMMS BLACKOUT` warning will not clear.
+- **Owner:** `T10` (+ verify in `T14` `demoFlow.test.ts`).
+
+### 1.4 [INTEGRATION] Pass assets to the reconciler
+- `reconcileEventLog(nodes, events, assets?)` takes an optional third argument. Without it, dispatched assets show as `asset-1` instead of `gen-mobilny-1`. `T10` must pass `DEFAULT_EMERGENCY_ASSETS`.
+- **Owner:** `T10`.
+
+### 1.5 [DEMO RISK] No HTTPS setup for the physical phone
+- `TECH_STACK.md` §2.7: service workers and `getUserMedia` require `https://` or `localhost`. The demo uses an **Airplane-Mode physical phone** on `/field` and the HQ webcam.
+- No task covers `@vitejs/plugin-basic-ssl` / `mkcert` or a `wss://` relay. A phone opening `http://192.168.x.x` gets no offline cache, so AC-01 on the phone fails.
+- **Fix:** Add HTTPS to `vite.config.ts` (preview + dev) and `wss://` support to `server/relay.ts`, or pre-load the phone over `localhost` via USB port forwarding.
+- **Owner:** `vite.config.ts` owner (Agent 4) + `T06` + `T14`.
+
+---
+
+## 2. Contract gaps (decisions made in T04; document them in `contracts/api.ts`)
+
+Behaviour is implemented and tested in `src/sync/crdt.ts`. The contract comments are silent or misleading, so other agents may assume something else.
+
+| # | Topic | Contract today | Implemented decision |
+| :-: | :--- | :--- | :--- |
+| 2.1 | `DISPATCH_INTERVENTION.payloadMeta` | "numeric asset ID + ETA minutes" (packing unspecified) | `(numericAssetId << 16) \| etaMinutes`. Use `encodeDispatchMeta` / `decodeDispatchMeta` from `src/sync/crdt.ts`. |
+| 2.2 | `CONFLICT_RESOLVE` | "`payloadMeta` = crc32 of losing branch" (only 1 loser fits) | `parentHash` = chosen leaf, `payloadMeta` = one loser. For N leaves, emit N−1 chained resolves (`createConflictResolveEvent`). Status/buffer/request are copied from the winner. |
+| 2.3 | Which events form the causal DAG | Comment implies all events have causal `parentHash` | Only `STATUS_REPORT`, `RESOURCE_REQUEST`, `CONFLICT_RESOLVE`. Dispatch and edge overrides are side channels (otherwise a dispatch would silently close a dispute). |
+| 2.4 | `activeRequests` lifetime | Unspecified | Requests from current causal leaves only. Resolves keep the winner's request, attributed to the original crew. |
+| 2.5 | `downstreamRiskDeltaMinutes` | "Difference in downstream hospital/critical survival minutes" | `optimisticBuffer − pessimisticBuffer` (CRDT stays pure, no engine import). The exact downstream delta comes from `NodeCascadeForecast.optimisticFailsAtMinute` (`T02`). Either rename/re-document the field, or have `T10` overwrite it. |
+| 2.6 | Dispute bounds | SPEC §1.3: severity and buffer bounds taken independently | Implemented per SPEC. **`scripts/spike.ts` differs**: it picks the single worst *event*, giving `DOWN/30` instead of `DOWN/10` for `DOWN/30` vs `BACKUP/10`. Update the spike or add a comment so nobody "fixes" crdt.ts back. |
+
+### 2.7 [INTEGRATION] `EDGE_OVERRIDE` cannot be reconstructed from the wire
+- `EdgeOverridePatch` needs `targetNodeId, upstreamNodeId, resource, gate, action, provenance`. The 28-byte event carries only the node, `payloadMeta` (upstream id) and status, so there is no room for resource/gate/action.
+- Nothing derives `edgeOverrides` from events yet (the CRDT ignores `EDGE_OVERRIDE`). It is not on the demo path, so it can stay out of scope. Otherwise define a packing in `payloadMeta` (e.g. upstream uint16 + resource 2 bits + gate 1 bit + action 1 bit).
+- **Owner:** contracts owner + `T10`.
+
+---
+
+## 3. Platform / tooling
+
+### 3.1 [INTEGRATION] `server/` is not typechecked by `bun run typecheck`
+- Root `tsconfig.json` references `tsconfig.app.json`, `tsconfig.node.json`, `tsconfig.test.json` only. `T06` must add `server/tsconfig.json` (`"types": ["bun"]`, per `TECH_STACK.md` §2.6) **and** a reference in root `tsconfig.json` (no owner: needs coordinator OK).
+- Same for `scripts/spike.ts`: it is typechecked by nothing.
+- `contracts/*.ts` are only typechecked transitively when something in `src/` imports them. They pass with `noUncheckedIndexedAccess` today, but nothing enforces it.
+
+### 3.2 `noUncheckedIndexedAccess` is now ON
+- Enabled in `tsconfig.app.json` / `tsconfig.node.json` (T01). Wave 1 branches created from the pre-T01 `main` will hit new type errors when rebased.
+
+### 3.3 Test-file typing convention
+- Tests live under `src/**/__tests__/` and are typechecked by `tsconfig.test.json` (`"types": ["bun", "vite/client"]`). They are excluded from `tsconfig.app.json` so Bun globals don't leak into DOM code.
+- `.tsx` tests must call `GlobalRegistrator.register()` and then `await import(...)` React/Testing Library **at module top level** (RTL registers `beforeAll` on import). See `src/__tests__/shell.test.tsx`.
+
+### 3.4 `shell.test.tsx` runs a real production build
+- About 1 s on every `bun test`. While it runs, `vite-plugin-pwa`'s `pwaAssets` writes generated icons into `public/`; the test deletes them afterwards. Running `bun test` in two agents **in the same working tree** at once can race on `public/`, so use separate worktrees.
+
+### 3.5 App shell placeholders
+- `src/App.tsx` renders inline `HqPlaceholder` / `FieldPlaceholder`. When `T12` (`src/hq/HQPage.tsx`) and `T13` (`src/field/FieldPage.tsx`) land, the `App.tsx` owner (Agent 4) swaps them in. Update the `data-testid` assertions in `shell.test.tsx` accordingly.
+
+### 3.6 `docs/DESIGN.md` was deleted (commit `053a0ed`) but is still referenced
+- Referenced by `AGENTS.md` rule 6 and `docs/TASKS.md` (`T01`, `T11`, `T12`, `T13`). The tokens were recovered from git history into `src/index.css` (`@theme` utilities plus the original `--bg-canvas`-style aliases).
+- **Fix:** restore the file, or point references at `src/index.css` and `git show 053a0ed^:docs/DESIGN.md` (silhouettes, typography scale, screen blueprints).
+
+---
+
+## 4. Documentation drift [DOCS]
+
+| # | Where | Drift |
+| :-: | :--- | :--- |
+| 4.1 | `TECH_STACK.md` §3 repo tree | Lists `src/types.ts`, `src/data/warsawGraph.ts`, `src/sync/codec.ts`, `src/engine/engine.test.ts`, `src/store/useBreakerStore.ts`, `QrSyncModal.tsx`, `ChaosPanel.tsx`. Real or planned: `contracts/*`, `src/engine/__tests__/{cascade,solver}.test.ts`, `src/store/useUiStore.ts`, `QrOutboxModal.tsx`, `ChaosToolbar.tsx`. |
+| 4.2 | `TECH_STACK.md` §1 | Says Vite 6; installed is Vite 7.3. |
+| 4.3 | `docs/ARCHITECTURE.md` §3 | Lists `src/engine/__tests__/engine.test.ts` (TASKS uses `cascade.test.ts` + `solver.test.ts`), Dexie tables `outboxIds` / `customTopology` (TASKS T05: `outbox` / `meta`), and omits `src/hq/geoProjection.ts`, `src/hq/NodeMarker.tsx`, all `__tests__` files. |
+| 4.4 | Reset timing | `docs/SPEC.md` AC-12 says `<100 ms`; `docs/TASKS.md` T05 and `docs/DEMO.md` say `<50 ms`. Pick one (T05 tests `<50 ms`). |
+| 4.5 | `ARCHITECTURE.md` invariant 2 | Requires a single `ingestEvents(events)` funnel, but no task owns it explicitly. It belongs in `T10` `useBreakerSync()`. |
+
+---
+
+## 5. Repo housekeeping (current state)
+
+- `feat/T01-pwa-shell`: merged into `main` and pushed. The local branch still exists and can be deleted.
+- `feat/T04-pessimistic-crdt`: 2 commits, **not merged/pushed**. The worktree is at `../breaker-T04`; remove it after merging (`git worktree remove ../breaker-T04`).
