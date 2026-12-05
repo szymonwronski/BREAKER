@@ -12,15 +12,16 @@ Target: $ARGUMENTS
 - `CLAUDE.md`, your task and owned files in `docs/TASKS.md`
 - `design/README.md` §2 (component map), §3 (tokens), §5 (state model), §7 (map), §8 (buttons and motion)
 - the target HTML file, and `design/system-states-and-shapes.html` for shapes and runway
+- `docs/FRONTEND_GUIDE.md` §3 (which hook field drives each element, which action each button calls) and §5 (traps)
 - `src/sync/breakerSync.types.ts` (what the hook gives you) and `src/ui/` (existing primitives)
 
 ## 2. Inventory (print it, then continue)
-A table of every `data-component` in the target file: its `data-state` values, whether it maps to an existing `src/ui/` primitive or a new component in your owned files, and which hook field or action drives it. Anything that would need a `contracts/` change or a file you don't own: stop and ask.
+A table of every `data-component` in the target file: its `data-state` values, whether it maps to an existing `src/ui/` primitive or a new component in your owned files, and which hook field or action drives it (from `docs/FRONTEND_GUIDE.md` §3). Anything that would need a `contracts/` change or a file you don't own: stop and ask.
 
 ## 3. Implement
 - The screen is a **state** of the page. Derive what is shown from the hook and the UI store; never hard-code demo numbers.
 - Match markup structure, spacing and copy verbatim. Component names = `data-component` names; keep `data-component` and `data-state` on each component root.
-- Tokens and `src/ui/` primitives only: no new colours, radii, fonts or shadows, no emoji. Literal hex only inside SVG presentation attributes.
+- Tokens and `src/ui/` primitives only: no new colours, radii, fonts or shadows, no emoji. Exact values come from `design/tokens.css`, not from the approximate hex values in `docs/FRONTEND_GUIDE.md` §4.1. Literal hex only inside SVG presentation attributes.
 - No business logic in components: no Dexie, CRDT, cascade or solver imports.
 - `/field`: OLED `#000` background, touch targets 56 to 64 px. Motion only if the design asks, and respect `prefers-reduced-motion`.
 
