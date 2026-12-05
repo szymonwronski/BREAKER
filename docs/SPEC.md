@@ -25,6 +25,11 @@
    * If `|L| === 1`: node state is `L[0]`, `dispute = null`.
    * If `|L| >= 2`: node has an **Unresolved Parallel Conflict** (`dispute != null`). Effective status is `argmax_{e in L} STATUS_SEVERITY[e.status]`, and effective buffer is `min_{e in L} e.bufferMinutes`.
    * Clicking **Resolve Conflict** in `/hq` emits a new `CONFLICT_RESOLVE` event referencing the chosen state and advancing the causal head so all peers converge upon sync.
+4. **Static Paper Plan vs. Live Field Reality Drift (`useBreakerSync` / `/hq` UI — Zero Contract Edits):**
+   * To prove visually why static municipal PDF binders fail under compound degraded reality, `/hq` contrasts each threatened node's live `failsAtMinute` against:
+     1. **Siloed Single-Sector Assumption:** e.g., `Szpital Praski` power-only backup (`240 min` diesel) when blind to cross-sector water loss, AND
+     2. **Catalog Baseline Forecast:** `simulateCascade` evaluated with *only* root `SUBSTATION_GPZ` faults at 100% nominal `localBufferMinutes` (ignoring field buffer drops like `Pompownia Praga` `18m -> 0m`).
+   * Whenever `liveFailsAtMinute < catalogFailsAtMinute`, `/hq` renders a crossed-out **`~~PLAN PDF: T+65m~~ → REALIA: T+47m (-18m DRIFT)`** badge on the Triage Rail card.
 
 ---
 
@@ -49,7 +54,7 @@
 
 ### A. `/hq` — Crisis Center Command Cockpit
 1. **`NOMINAL_QUIET`:** All 22 nodes `UP` (muted emerald `#10B981`), dependency lines faint (`#1E293B`), Urgency Rail shows *"Brak aktywnych kaskad — tryb symulacji / gotowości 24/7"*, Comms Horizon shows `SAFE (>4h)`.
-2. **`ACTIVE_CASCADE`:** Root node(s) red (`#EF4444`), downstream threatened arcs pulsing amber/red, radial countdown badges (`-18m`, `-65m`) next to threatened silhouettes, Urgency Rail sorted ascending by `failsAtMinute`, Comms Blackout countdown ticking in top bar if `<240m`.
+2. **`ACTIVE_CASCADE`:** Root node(s) red (`#EF4444`), downstream threatened arcs pulsing amber/red, radial countdown badges (`-18m`, `-65m`) next to threatened silhouettes, Urgency Rail sorted ascending by `failsAtMinute` (with crossed-out `PLAN PDF` vs `REALIA Z TERENU` drift badge whenever field reports degrade catalog buffers or cross-silo assumptions), Comms Blackout countdown ticking in top bar if `<240m`.
 3. **`SCRUBBER_FUTURE_PREVIEW` (`evaluatedAtMinute > 0`):** Top banner border pulses amber (`PODGLĄD PRZYSZŁOŚCI: T + XX MIN [WRÓĆ DO TERAZ]`); nodes whose `failsAtMinute <= evaluatedAtMinute` render in failed state.
 4. **`CONFLICT_DISPUTED`:** Top bar pill `⚠ N CRDT CONFLICT` glows amber/magenta; disputed node renders hazard ring; Urgency Rail shows pessimistic time alongside subtle `(optymistycznie: T+87m)` tag; clicking opens `ConflictDrawer`.
 5. **`COUNTERFACTUAL_HOVER`:** Solver modal/card hovered → rescued cascade arcs render in dashed electric cyan (`#38BDF8`), rescued nodes show `+360m SAVED` pill, impact delta banner shows `URATOWANO: X SZPITALI · Y MIESZKAŃCÓW`.

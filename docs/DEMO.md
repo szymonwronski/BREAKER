@@ -13,7 +13,13 @@
 
 ---
 
-## Minute 0:00 – 0:55 · Act I: The Silent Domino & Comms Horizon
+## Verbal Stage Hook (0:45 Intro Before Touching the Mouse — Disarms Skeptics Immediately)
+
+> *"Every city and county in Poland has an 800-page PDF crisis binder—written minute-by-minute for **one textbook failure assuming 100% catalog batteries**. As the 2024 Kłodzko floods proved, **static PDF plans die in the first 5 minutes of a real crisis**: when multiple nodes fail at once, aged batteries die in frost in 0 minutes instead of 60, and Power, Water, Telcos, and Hospitals sit in separate silos with dead networks. Status maps show the past; paper binders show a textbook fantasy; **BREAKER recalculates live survival reality across silos offline.**"*
+
+---
+
+## Minute 0:00 – 0:55 · Act I: Cross-Silo Domino & Comms Horizon
 
 * **Click 1 (`0:05`) — Trigger First Domino Offline:**
   * On `/field` (Crew `#101 — Energetyka`, offline mode ON), tap **`GPZ Praga-Północ`** → tap giant red **`[AWARIA · 0m]`** + resource chip **`[🔧 Ekipa Naprawcza]`**.
@@ -26,7 +32,7 @@
     * Right-hand **Urgency Countdown Rail** populates immediately:
       1. `T+18m` — **Pompownia Strefowa Praga** *(UPS 18m)*
       2. `T+55m` — **Hala Ewakuacyjna OSiR Targówek** *(Cross-district feeder!)*
-      3. `T+65m` — **Szpital Praski (SOR i Stacja Dializ)** *(Has 240m diesel power, **dies of WATER loss** `18m + 47m`!)*
+      3. `T+65m` — **Szpital Praski (SOR i Stacja Dializ)** *(Silo paper plan says `~~SAFE 240m diesel~~`; cross-silo `WATER` loss hits at `18m + 47m = 65m`!)*
       4. `T+82m` — **Węzeł LTE Praga-Centralna** *(Top bar amber clock ignites: **`📡 COMMS BLACKOUT IN: 82 MIN`**)*
 * **Click 3 (`0:40`) — Scrub Into the Future (`▶ PLAY 60×`):**
   * Click **`[▶ PLAY 60×]`** on the bottom `TERAZ → +4H` timeline scrubber (runs `T+0m → T+120m` in 4 seconds, then drag back to `TERAZ`).
@@ -44,7 +50,7 @@
   * On `/hq`, click **`[ODBIERZ OFFLINE: QR / RADIO]`** → hold the Airplane-Mode phone up to the laptop webcam for 1 second (or paste/type `BRK1-N002-G000-90D5` if stage spotlights glare on the phone glass!).
   * **Visible Feedback on `/hq`:**
     * Top bar flashes **`⚠ 1 CRDT CONFLICT`** in hazard amber/magenta; `Pompownia Praga` shows a striped conflict halo.
-    * **Szpital Praski countdown immediately jumps from `T+65m` → `T+47m`!**
+    * **Paper Plan Shattered Live:** `Szpital Praski` card crosses out static assumptions (`~~PLAN PDF: 240m / 65m~~`) and slams to **`REALIA Z TERENU: T+47m (ODCHYLENIE -18m)`** because the basement UPS failed at `0m` instead of catalog `18m`!
 * **Click 6 (`1:38`) — Open Conflict Inspector Drawer & Resolve:**
   * Click **`[⚠ 1 CRDT CONFLICT]`** in top bar.
   * **Visible Feedback:** Side-by-side comparison shows:

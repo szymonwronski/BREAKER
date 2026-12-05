@@ -1,6 +1,14 @@
 # BREAKER — Harsh-Judge Q&A Playbook (`docs/QA_DEFENSE.md`)
 
-> Memorize these 7 answers before the 3-minute finalist Q&A at 13:30 on Sunday. Every single one turns a skeptical judge trap into an architectural flex.
+> Memorize these 8 answers before the 3-minute finalist Q&A at 13:30 on Sunday. Every single one turns a skeptical mentor/judge trap into an architectural flex.
+
+---
+
+### Q0 (Mentor & Jury #1 Critique): *"Doesn't Warsaw already have all of this written out minute-by-minute in its Crisis Management Plan? Aren't you solving a non-problem?"*
+**Answer (3-Pillar Knockout):**  
+1. **Static PDF plans only work for ONE textbook fault at 100% catalog specs (`Paper Plan vs Live Reality`):** Yes—for a single textbook outage with full tanks, a static PDF binder works. In a real storm or flood, **3+ faults hit simultaneously**, a 5-year-old pump UPS dies in frost in **`0 min` instead of catalog `18–60 min`**, hospital fuel is at `35%`, and blocked roads double generator ETA. No paper binder pre-calculates `2^N` compound degraded states—within 5 minutes the static plan is wrong (`~~Plan PDF: 240m / 65m~~` vs **`Live Reality: 47m`**), and coordinators fall back to whiteboards and radios.
+2. **Cross-Operator SCADA Silos (Even in Rich Capitals Like Warsaw):** In Warsaw, power is private (`Stoen / E.ON`), water is municipal (`MPWiK`), LTE towers belong to 4 private telcos (`Orange/Play/Plus/T-Mobile`), and hospitals belong to 3 separate owners (`City, Marshal, Ministry`). **They do not share a single live SCADA**—when telecoms degrade, the hospital's silo sees `240m diesel OK` while completely blind to MPWiK's dead booster pump.
+3. **380 Polish Counties (`PCZK` — The Sept 2024 Kłodzko & Stronie Śląskie Lesson):** We show Warsaw on our stage map because BHL is hosted in Warsaw, but **370+ county crisis centers (`PCZK`)** have zero enterprise GIS/SCADA—just 3 duty officers with a static Word binder and OSP fire brigades when power and LTE fail.
 
 ---
 
