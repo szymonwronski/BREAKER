@@ -263,7 +263,7 @@ export function buildRequestEvent(
   })
 }
 
-/** One `DISPATCH_INTERVENTION` per placement whose node and asset exist. */
+/** One `DISPATCH_INTERVENTION` per placement whose node and asset exist and is not already dispatched there. */
 export function buildDispatchEvents(params: {
   readonly plan: InterventionPlan
   readonly instance: AdministrativeInstance
@@ -279,6 +279,8 @@ export function buildDispatchEvents(params: {
     const node = nodeById.get(placement.targetNodeId)
     const asset = assetById.get(placement.assetId)
     if (!node || !asset) return []
+    // A stale plan (a second click) must not add 28 B for a commitment that already exists.
+    if (reconciledStates[node.id]?.dispatchedAssetIds.includes(asset.id)) return []
     return [
       createFieldEvent({
         eventType: 'DISPATCH_INTERVENTION',

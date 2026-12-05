@@ -177,9 +177,11 @@ describe('?step= scenarios on /field', () => {
     expect(v.telemetry.outboxByteLength).toBe(queued * 28)
   })
 
-  test('step 1 is crew 101; step 4 holds the basement report with its radio code; step 8 has the mission', () => {
-    load(1, 'FIELD')
-    expect(useUiStore.getState().activeCrewId).toBe(101)
+  test('steps 1-3 are crew 101; step 4 holds the basement report with its radio code; step 8 has the mission', () => {
+    for (const step of [1, 2, 3] as const) {
+      load(step, 'FIELD')
+      expect({ step, crew: useUiStore.getState().activeCrewId }).toEqual({ step, crew: 101 })
+    }
     const basement = view(load(4, 'FIELD'))
     expect(useUiStore.getState().activeCrewId).toBe(102)
     expect(basement.outboxEventIds).toEqual([DEMO_EVENT_2B_PUMP_DEAD_CONFLICT.eventId])
@@ -262,6 +264,22 @@ describe('memory store actions', () => {
     store.actions.setSimulatedOffline(false)
     expect(store.getSnapshot().outboxEventIds).toHaveLength(0)
     expect(store.getSnapshot().events).toHaveLength(4)
+  })
+
+  test('a blip on an online link still shows as a blip', async () => {
+    const store = createMemoryStore()
+    const done = store.actions.trigger2gBlip(5)
+    expect(store.getSnapshot().telemetry.blipActive).toBe(true)
+    expect(await done).toEqual({ sentBytes: 0, receivedBytes: 0, transportsUsed: [] })
+    expect(store.getSnapshot().telemetry).toMatchObject({ blipActive: false, simulatedOffline: false })
+  })
+
+  test('dispatching the same plan twice adds nothing the second time', async () => {
+    const store = load(7)
+    const plan = view(store).optimalPlan
+    expect(await store.actions.dispatchPlan(plan)).toHaveLength(2)
+    expect(await store.actions.dispatchPlan(plan)).toHaveLength(0)
+    expect(view(store).dispatchedPlacements).toHaveLength(2)
   })
 
   test('online reports are delivered at once; duplicates and corrupt frames are reported, not stored', async () => {

@@ -3,7 +3,9 @@
  * no database and no transport. Serves `?mem=1`, the `?step=` demo scenarios and UI tests.
  *
  * "Online" (not simulated offline, or inside a 2G blip) means a local event counts as delivered at
- * once; otherwise it waits in the outbox.
+ * once; otherwise it waits in the outbox. The Dexie implementation differs here: it keeps an event
+ * queued until a real peer acknowledges it, so its byte badge only moves when another tab or the relay
+ * is listening.
  */
 
 import { useMemo, useSyncExternalStore } from 'react'
@@ -152,7 +154,8 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryBreak
     blipActive: false,
     relayState: 'DISABLED',
     reconnectAttempt: 0,
-    broadcastEnabled: false,
+    // Simulated bus: deliveries are reported as BROADCAST_CHANNEL.
+    broadcastEnabled: true,
     outboxEventCount: 0,
     outboxByteLength: 0,
     lastSyncedByteCount: 0,
@@ -312,7 +315,7 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryBreak
     },
 
     async trigger2gBlip(durationMs = BLIP_DURATION_MS) {
-      if (!snapshot.telemetry.simulatedOffline) return { sentBytes: 0, receivedBytes: 0, transportsUsed: [] }
+      // Like the real transport, the blip shows even when already online (the outbox is then empty).
       update({}, { blipActive: true })
       const sentBytes = flush()
       await new Promise((resolve) => setTimeout(resolve, Math.max(0, durationMs)))

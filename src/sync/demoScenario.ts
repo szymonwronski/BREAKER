@@ -1,7 +1,8 @@
 /**
  * BREAKER — `?step=0..9`: the event log and UI as they stand after click n of `docs/DEMO.md`. Used for
  * parity screenshots, rehearsals and deck screenshots. HQ and the field terminal differ until things
- * sync (the field one is the #102 phone, in airplane mode until the dispatch).
+ * sync. The field terminal is crew #101 for clicks 1–3, then the #102 phone; it stays offline until
+ * the dispatch and keeps the GPZ report in its log so its facility list shows the storm.
  */
 
 import {
@@ -114,9 +115,10 @@ function uiFor(step: DemoStep): DemoUi {
     case 0:
       return { selectedNodeId: 'szpital-praski-dializy' }
     case 1:
+    case 2:
       return { activeCrewId: 101 }
     case 3:
-      return { scrubberMinute: 90 }
+      return { activeCrewId: 101, scrubberMinute: 90 }
     case 4:
       return { activeCrewId: 102 }
     case 5:

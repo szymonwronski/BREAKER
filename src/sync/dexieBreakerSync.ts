@@ -148,6 +148,11 @@ export function useDexieBreakerSync(
       getUnsyncedPackets(db),
     ]);
     if (!mountedRef.current) return;
+    // After a reload the clock is empty: seed it so new local events sort after the stored log.
+    const latest = nextEvents[nextEvents.length - 1];
+    if (hlcRef.current === null && latest) {
+      hlcRef.current = observeHlc(null, latest.hlc, Date.now(), defaultActorRef.current);
+    }
     setDbSnapshot({
       instance: nextInstance,
       events: nextEvents,
@@ -284,22 +289,32 @@ export function useDexieBreakerSync(
     [ingestEvents, nextHlc]
   );
 
+  // A double click arrives before the first dispatch is stored; it must share that dispatch.
+  const dispatchingRef = useRef<{ plan: InterventionPlan; done: Promise<readonly BreakerEvent[]> } | null>(null);
+
   const dispatchPlan = useCallback(
-    async (
+    (
       plan: InterventionPlan,
       actorId: number = HQ_ACTOR_ID
     ): Promise<readonly BreakerEvent[]> => {
-      const encoded = buildDispatchEvents({
-        plan,
-        instance: instanceRef.current,
-        reconciledStates: reconciledRef.current,
-        assets,
-        nextHlc: () => nextHlc(actorId),
+      if (dispatchingRef.current?.plan === plan) return dispatchingRef.current.done;
+      const done = (async () => {
+        const encoded = buildDispatchEvents({
+          plan,
+          instance: instanceRef.current,
+          reconciledStates: reconciledRef.current,
+          assets,
+          nextHlc: () => nextHlc(actorId),
+        });
+        if (encoded.length > 0) {
+          await ingestEvents(encoded.map((e) => e.bytes), 'LOCAL_ORIGIN');
+        }
+        return encoded.map((e) => e.event);
+      })().finally(() => {
+        dispatchingRef.current = null;
       });
-      if (encoded.length > 0) {
-        await ingestEvents(encoded.map((e) => e.bytes), 'LOCAL_ORIGIN');
-      }
-      return encoded.map((e) => e.event);
+      dispatchingRef.current = { plan, done };
+      return done;
     },
     [assets, ingestEvents, nextHlc]
   );
@@ -404,6 +419,7 @@ export function useDexieBreakerSync(
   );
 
   const markOutboxSynced = useCallback(async () => {
+    await transport.whenIdle(); // let a flush or acknowledgement in progress finish first
     const { eventIds } = await getUnsyncedPackets(db);
     const cleared = await markSynced(eventIds, db);
     // `flush` re-reads the outbox, which refreshes the `N × 28 B` counters in telemetry.

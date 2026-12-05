@@ -11,7 +11,7 @@ import {
   type AdministrativeInstance,
 } from '../../../contracts/index.ts';
 import { createFieldEvent, encodeDispatchMeta } from '../crdt.ts';
-import { BreakerDexieDb } from '../db.ts';
+import { BreakerDexieDb, appendEvents } from '../db.ts';
 import { encodeOutboxQrPayload } from '../qr.ts';
 import { createSyncTransport } from '../transport.ts';
 
@@ -220,6 +220,57 @@ describe('BreakerSync seam over the Dexie implementation (T10a)', () => {
       expect(result.current.telemetry.outboxEventCount).toBe(0);
     });
     expect(result.current.events).toHaveLength(1);
+
+    unmount();
+    transport.stop();
+  });
+
+  test('a double click on dispatch stores one 28 B event per placement', async () => {
+    const db = createTestDb();
+    const transport = createSyncTransport({ db, role: 'HQ', relayUrl: null, createBroadcastChannel: null });
+    await transport.start();
+    const { result, unmount } = rtl.renderHook(() => useDexieBreakerSync({ role: 'HQ', db, transport }));
+
+    await rtl.act(async () => {
+      await result.current.actions.reportNodeStatus({ nodeId: 'gpz-praga-polnoc', status: 'DOWN', bufferMinutes: 0 });
+    });
+    await rtl.waitFor(() => expect(result.current.optimalPlan.placements).toHaveLength(2));
+
+    const plan = result.current.optimalPlan;
+    await rtl.act(async () => {
+      await Promise.all([result.current.actions.dispatchPlan(plan), result.current.actions.dispatchPlan(plan)]);
+    });
+    await rtl.waitFor(() => expect(result.current.dispatchedPlacements).toHaveLength(2));
+    // A later click with the same stale plan adds nothing either.
+    await rtl.act(async () => {
+      expect(await result.current.actions.dispatchPlan(plan)).toHaveLength(0);
+    });
+    expect(result.current.events.filter((e) => e.eventType === 'DISPATCH_INTERVENTION')).toHaveLength(2);
+
+    unmount();
+    transport.stop();
+  });
+
+  test('after a reload, a new report sorts after a stored log stamped ahead of the device clock', async () => {
+    const db = createTestDb();
+    const ahead = createFieldEvent({
+      nodeNumericId: 1,
+      status: 'DOWN',
+      bufferMinutes: 0,
+      parentHash: 0,
+      hlc: { wallTimeMs: Date.now() + 86_400_000, logicalCounter: 0, actorId: 101 },
+    });
+    await appendEvents([ahead.bytes], { via: 'BROADCAST_CHANNEL' }, db);
+    const transport = createSyncTransport({ db, role: 'HQ', relayUrl: null, createBroadcastChannel: null });
+    await transport.start();
+    const { result, unmount } = rtl.renderHook(() => useDexieBreakerSync({ role: 'HQ', db, transport }));
+    await rtl.waitFor(() => expect(result.current.events).toHaveLength(1));
+
+    await rtl.act(async () => {
+      await result.current.actions.reportNodeStatus({ nodeId: 'pompownia-praga', status: 'DOWN', bufferMinutes: 0 });
+    });
+    await rtl.waitFor(() => expect(result.current.events).toHaveLength(2));
+    expect(result.current.events[0]!.eventId).toBe(ahead.event.eventId);
 
     unmount();
     transport.stop();
