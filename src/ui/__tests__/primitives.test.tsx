@@ -2,6 +2,7 @@ import { afterAll, afterEach, describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
+import { StrictMode } from 'react'
 import { WARSAW_MCZK_INSTANCE } from '../../../contracts/index.ts'
 import { SPRITE_MARKUP } from '../sprites.ts'
 
@@ -282,6 +283,41 @@ describe('ModalShell', () => {
     expect(dialog.getAttribute('role')).toBe('dialog')
     const titleId = dialog.getAttribute('aria-labelledby')!
     expect(container.querySelector(`[id="${titleId}"]`)?.textContent).toBe('Odbiór offline // QR · radio')
+  })
+
+  test('moves focus into the dialog and returns it to the opener on close', () => {
+    const opener = document.createElement('button')
+    document.body.append(opener)
+    opener.focus()
+    const { container, unmount } = open()
+    expect(document.activeElement).toBe(one(container, '[data-component="AirGapIngestModal"]'))
+    unmount()
+    expect(document.activeElement).toBe(opener)
+    opener.remove()
+  })
+
+  test('leaves focus on a child that took it, also under StrictMode', () => {
+    const { container } = rtl.render(
+      <StrictMode>
+        <ui.ModalShell title="Import" onClose={() => {}}>
+          <input aria-label="Kod" />
+        </ui.ModalShell>
+      </StrictMode>,
+    )
+    const dialog = one(container, '[data-component="ModalShell"]')
+    expect(dialog.contains(document.activeElement)).toBe(true)
+  })
+
+  test('close button is 36 px on HQ and a 48 px touch target on /field', () => {
+    for (const [closeSize, size] of [['md', 'size-9'], ['lg', 'size-12']] as const) {
+      const view = rtl.render(
+        <ui.ModalShell title="x" closeSize={closeSize} onClose={() => {}}>
+          y
+        </ui.ModalShell>,
+      )
+      expect(one(view.container, '[data-component="ModalClose"]').className.split(' ')).toContain(size)
+      view.unmount()
+    }
   })
 
   test('closes on the button, the scrim and Escape, not on clicks inside', () => {

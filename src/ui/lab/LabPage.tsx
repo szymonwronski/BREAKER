@@ -83,7 +83,7 @@ function Sheet() {
     <div className="box-border flex h-205 w-300 flex-col gap-9 p-12">
       <div className="flex items-baseline justify-between">
         <h1 className="m-0 text-[28px] font-medium leading-8">Stany i kształty</h1>
-        <span className="brk-mono text-[12px] text-text-3">[ kształt = typ obiektu · wzór = stan · kolor tylko wzmacnia ]</span>
+        <span className="brk-mono text-[12px] leading-[normal] text-text-3">[ kształt = typ obiektu · wzór = stan · kolor tylko wzmacnia ]</span>
       </div>
 
       <div className="grid grid-cols-[minmax(0,1fr)_340px] gap-14">
@@ -96,12 +96,12 @@ function Sheet() {
           ))}
           {SHAPE_STATES.map((state) => (
             <div key={state} className="contents">
-              <div className="flex h-18 flex-col justify-center gap-1 border-t border-line">
+              <div className="flex h-18.25 flex-col justify-center gap-1 border-t border-line">
                 <span className={cx('text-[15px] font-medium leading-4.5', STATE_COPY[state].tone)}>{STATE_COPY[state].title}</span>
                 <span className="brk-mono text-[12px] leading-4 text-text-2">{STATE_COPY[state].note}</span>
               </div>
               {SHAPE_KINDS.map((kind) => (
-                <span key={kind} className="flex h-18 items-center justify-center border-t border-line">
+                <span key={kind} className="flex h-18.25 items-center justify-center border-t border-line">
                   <Shape kind={kind} state={state} className="size-11" label={`${KIND_LABEL[kind]}: ${STATE_COPY[state].title}`} />
                 </span>
               ))}
@@ -128,15 +128,15 @@ function Sheet() {
           <div className="flex flex-col gap-2.5">
             <div className="flex items-baseline gap-3">
               <Countdown minutes={47} size={36} />
-              <span className="brk-mono text-[12px] text-text-3">Doto 900 · tylko odliczania i wielkie liczby</span>
+              <span className="brk-mono text-[12px] leading-[normal] text-text-3">Doto 900 · tylko odliczania i wielkie liczby</span>
             </div>
             <div className="flex items-baseline gap-3">
               <span className="text-[20px] font-medium leading-6">Szpital Praski</span>
-              <span className="brk-mono text-[12px] text-text-3">Geist 400 / 500 · interfejs</span>
+              <span className="brk-mono text-[12px] leading-[normal] text-text-3">Geist 400 / 500 · interfejs</span>
             </div>
             <div className="flex items-baseline gap-3">
               <span className="brk-mono text-[14px] leading-4.5 text-text-2">[ 28 B · 0.35 ms ]</span>
-              <span className="brk-mono text-[12px] text-text-3">Geist Mono · liczby, meta, nawiasy</span>
+              <span className="brk-mono text-[12px] leading-[normal] text-text-3">Geist Mono · liczby, meta, nawiasy</span>
             </div>
           </div>
         </div>
@@ -176,7 +176,10 @@ function Sheet() {
           <Legend
             art={
               <Art shape={<Shape kind="diamond" state="conflict" />}>
-                <circle cx={44} cy={44} r={30} className="fill-none stroke-text stroke-3" strokeDasharray="3 8.78" />
+                <path
+                  d="M72 42h3v3h-3zM68 58h3v3h-3zM58 68h3v3h-3zM42 72h3v3h-3zM28 68h3v3h-3zM17 58h3v3h-3zM12 43h3v3h-3zM17 27h3v3h-3zM27 17h3v3h-3zM42 12h3v3h-3zM58 17h3v3h-3zM68 27h3v3h-3z"
+                  className="pixelated fill-text"
+                />
               </Art>
             }
             title="Halo konfliktu"
@@ -186,7 +189,7 @@ function Sheet() {
         <div className="grid grid-cols-5 gap-x-2 gap-y-3">
           {SWATCHES.map(([bg, hex, name]) => (
             <div key={hex} className="flex flex-col gap-1.5">
-              <span className={cx('block h-8 border border-line-2', bg)} />
+              <span className={cx('block h-8.5 border border-line-2', bg)} />
               <span className="brk-mono text-[11px] leading-3.5 text-text-2">{hex}</span>
               <span className="text-[12px] leading-3.5 text-text-3">{name}</span>
             </div>
