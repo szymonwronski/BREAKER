@@ -9,6 +9,7 @@ import {
   WARSAW_MCZK_INSTANCE,
   type AdministrativeInstance,
 } from '../../../contracts/index.ts';
+import { createFieldEvent, encodeDispatchMeta } from '../crdt.ts';
 import { BreakerDexieDb } from '../db.ts';
 import { encodeOutboxQrPayload } from '../qr.ts';
 import { createSyncTransport } from '../transport.ts';
@@ -138,6 +139,44 @@ describe('deriveBreakerState — Pure Derivation & Performance (<10 ms)', () => 
       'gen-mobilny-1->pompownia-praga',
       'gen-mobilny-2->lte-praga-centralna',
     ]);
+  });
+
+  test('after dispatch, optimalPlan builds on the rescued forecast (dispatched assets stay committed)', () => {
+    const base = {
+      instance: WARSAW_MCZK_INSTANCE,
+      assets: DEFAULT_EMERGENCY_ASSETS,
+      events: [DEMO_EVENT_1_GPZ_DOWN, DEMO_EVENT_2A_PUMP_OPTIMISTIC, DEMO_EVENT_2B_PUMP_DEAD_CONFLICT],
+    };
+    const before = deriveBreakerState(base);
+    const dispatches = before.optimalPlan.placements.map((p, i) => {
+      const node = WARSAW_MCZK_INSTANCE.nodes.find((n) => n.id === p.targetNodeId)!;
+      const asset = DEFAULT_EMERGENCY_ASSETS.find((a) => a.id === p.assetId)!;
+      return createFieldEvent({
+        eventType: 'DISPATCH_INTERVENTION',
+        nodeNumericId: node.numericId,
+        status: 'DOWN',
+        bufferMinutes: p.addedBufferMinutes,
+        parentHash: 0,
+        hlc: { wallTimeMs: Date.parse('2026-12-05T17:21:00Z'), logicalCounter: i, actorId: 900 },
+        payloadMeta: encodeDispatchMeta(asset.numericAssetId, p.etaMinutes),
+      }).event;
+    });
+
+    const after = deriveBreakerState({ ...base, events: [...base.events, ...dispatches] });
+    const liveLost = WARSAW_MCZK_INSTANCE.nodes.filter(
+      (n) => after.simulationResult.nodeForecasts[n.id]!.failsAtMinute !== null
+    );
+
+    // The plan's baseline is the live forecast: no phantom blackout, same people at risk.
+    expect(after.simulationResult.commsBlackoutHorizonMinute).toBeNull();
+    expect(after.optimalPlan.baselineCommsBlackoutMinute).toBeNull();
+    expect(after.optimalPlan.baselinePeopleAtRisk).toBe(liveLost.reduce((sum, n) => sum + n.peopleAffected, 0));
+    // Never re-plans a committed asset, never targets a node that is already saved.
+    for (const p of after.optimalPlan.placements) {
+      expect(['gen-mobilny-1', 'gen-mobilny-2']).not.toContain(p.assetId);
+      expect(liveLost.map((n) => n.id)).toContain(p.targetNodeId);
+    }
+    expect(after.optimalPlan.savedNodeIds).not.toContain('szpital-praski-dializy');
   });
 });
 

@@ -240,13 +240,20 @@ export function deriveBreakerState(params: {
     reconciledStates: buildCatalogBaselineStates(instance, reconciledStates),
   });
 
-  const dispatchedIds = new Set(dispatchedPlacements.map((p) => p.assetId));
-  const remainingAssets = assets.filter((a) => !dispatchedIds.has(a.id));
+  // Dispatched assets are committed: the solver keeps them in its baseline (`assignedToNodeId`)
+  // and never re-plans them, so the next recommendation builds on the live, rescued forecast.
+  const dispatchedByAssetId = new Map(dispatchedPlacements.map((p) => [p.assetId, p]));
+  const solverAssets = assets.map((asset) => {
+    const placement = dispatchedByAssetId.get(asset.id);
+    return placement
+      ? { ...asset, assignedToNodeId: placement.targetNodeId, etaMinutes: placement.etaMinutes }
+      : asset;
+  });
 
   const optimalPlan = computeOptimalIntervention(
     instance,
     reconciledStates,
-    remainingAssets,
+    solverAssets,
     horizonMinutes
   );
 

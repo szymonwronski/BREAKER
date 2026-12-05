@@ -211,6 +211,8 @@ WAVE 3 (Parallel Screen Wiring & Demo Hardening — Plugs Into Claude Design UI)
   * N3 `urgencyQueue` starts with already-DOWN roots (`gpz-praga-polnoc`, `failsAtMinute: 0`). Show those in a separate `DOWN` strip; the countdown rail starts at the first future failure (`T+18m Pompownia`), matching `docs/DEMO.md`.
   * N1 Every HUD number (`PREVENTABLE CASCADE CUT`, people saved, hospitals) comes from `optimalPlan` — never hard-coded. `src/__tests__/stabilization.test.ts` pins the `docs/DEMO.md` narration to the computed values.
   * §3.5 With the `src/App.tsx` owner (Agent 4): replace `HqPlaceholder` with `HQPage` and update `src/__tests__/shell.test.tsx` (`data-testid="route-hq"`).
+  * NOTES §9.4 After `ZADYSPOJ`, `optimalPlan.placements` can be empty (`cascadeReductionPercent: 0`): show `BRAK DALSZYCH DZIAŁAŃ — ZASOBY ZADYSPONOWANE`, not a 0 % plan card.
+  * NOTES §9.5 The relay is opt-in: decide with `T13` whether `/hq` passes `defaultRelayUrl(location)` to `useBreakerSync` (AC-01 needs zero failed requests after an offline F5 when no relay runs).
 * **Done When:** `bun test src/hq/__tests__/HQPage.test.tsx` verifies Urgency Queue ordering, `ConflictDrawer` resolution click, VHF radio code ingest, and `BREAK CASCADE` dispatch.
 
 ---
@@ -242,4 +244,6 @@ WAVE 3 (Parallel Screen Wiring & Demo Hardening — Plugs Into Claude Design UI)
   * §1.1 / §1.3 `demoFlow.test.ts` covers Act II via the QR frame **and** the radio code, and asserts that `ZADYSPOJ` arrests the cascade on both paths (`src/__tests__/stabilization.test.ts` has the engine-level version).
   * §1.5 Rehearse `docs/DEMO.md` pre-stage step 0: phone loads `https://<laptop-LAN-IP>:4173/field` once (self-signed cert accepted), then Airplane Mode + `F5` with `0` failed requests.
   * §7.1 Credit OpenStreetMap (ODbL) in `README.md`.
+  * NOTES §9.5 If the relay is used on stage, start `bun run relay` **before** opening `/hq` and `/field` (an outbox entry acknowledged by another tab never reaches a relay that starts later).
+  * `demoFlow.test.ts` follows the stage order exactly: resolve the conflict (Click 6) **before** `BREAK CASCADE` and `ZADYSPOJ` (Clicks 7–8). `hooks.test.ts` dispatches first.
 * **Done When:** `bun run typecheck`, `bun test`, and offline `F5` check all pass with zero warnings.

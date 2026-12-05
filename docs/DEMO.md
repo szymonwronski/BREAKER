@@ -36,7 +36,7 @@
       3. `T+65m` — **Szpital Praski (SOR i Stacja Dializ)** *(Silo paper plan says `~~SAFE 240m diesel~~`; cross-silo `WATER` loss hits at `18m + 47m = 65m`!)*
       4. `T+82m` — **Węzeł LTE Praga-Centralna** *(Top bar amber clock ignites: **`📡 COMMS BLACKOUT IN: 82 MIN`**)*
 * **Click 3 (`0:40`) — Scrub Into the Future (`▶ PLAY 60×`):**
-  * Click **`[▶ PLAY 60×]`** on the bottom `TERAZ → +4H` timeline scrubber (runs `T+0m → T+120m` in 4 seconds, then drag back to `TERAZ`).
+  * Click **`[▶ PLAY 60×]`** on the bottom `TERAZ → +4H` timeline scrubber (runs `T+0m → T+240m` in 4 seconds and stops at `+240m`, then drag back to `TERAZ`).
   * **Visible Feedback:** Judges watch Warsaw's right bank collapse wave-by-wave across the Vistula (`T+113m` even hits `Szpital Dziecięcy Kopernika` via cross-river pressure drop!) and cross into the red hatched **`COMMS BLACKOUT ZONE`** at `T+82m`.
 
 ---
