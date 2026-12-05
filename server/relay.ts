@@ -7,6 +7,7 @@
  * classified municipal topology never leaves authorized HQ machines.
  */
 
+import { readFileSync } from 'node:fs';
 import { Database } from 'bun:sqlite';
 import type { Server, ServerWebSocket } from 'bun';
 import {
@@ -40,9 +41,41 @@ interface CountRow {
   count: number;
 }
 
+export interface RelayTlsOptions {
+  /** PEM-encoded certificate chain. */
+  readonly cert: string;
+  /** PEM-encoded private key. */
+  readonly key: string;
+}
+
 export interface RelayServerOptions {
   readonly port?: number;
   readonly dbPath?: string;
+  /** Serve `wss://` + `https://` (phones need a secure context). Defaults to `resolveTlsFromEnv()`. */
+  readonly tls?: RelayTlsOptions | null;
+}
+
+/**
+ * Reads `BREAKER_TLS_CERT` / `BREAKER_TLS_KEY` (PEM file paths). Both or neither must be set.
+ */
+export function resolveTlsFromEnv(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  readFile: (path: string) => string = (path) => readFileSync(path, 'utf8')
+): RelayTlsOptions | null {
+  const certPath = env.BREAKER_TLS_CERT;
+  const keyPath = env.BREAKER_TLS_KEY;
+  if (!certPath && !keyPath) return null;
+  if (!certPath || !keyPath) {
+    throw new Error('Set both BREAKER_TLS_CERT and BREAKER_TLS_KEY (PEM file paths) to enable wss://');
+  }
+  return { cert: readFile(certPath), key: readFile(keyPath) };
+}
+
+export function relayUrls(port: number, secure: boolean): { readonly url: string; readonly httpUrl: string } {
+  return {
+    url: `${secure ? 'wss' : 'ws'}://127.0.0.1:${port}`,
+    httpUrl: `${secure ? 'https' : 'http'}://127.0.0.1:${port}`,
+  };
 }
 
 export interface RelayServerHandle {
@@ -100,6 +133,7 @@ export function createRelayServer(
   const port = options.port ?? Number(process.env.PORT ?? 8787);
   const dbPath =
     options.dbPath ?? process.env.DB_PATH ?? 'breaker-relay.sqlite';
+  const tls = options.tls === undefined ? resolveTlsFromEnv() : options.tls;
 
   const db = new Database(dbPath, { create: true });
   if (dbPath !== ':memory:') {
@@ -141,6 +175,7 @@ export function createRelayServer(
 
   const server = Bun.serve<RelaySocketData>({
     port,
+    ...(tls ? { tls: { cert: tls.cert, key: tls.key } } : {}),
     fetch(req, srv) {
       if (req.method === 'OPTIONS') {
         return new Response(null, { status: 204, headers: CORS_HEADERS });
@@ -298,8 +333,7 @@ export function createRelayServer(
   return {
     server,
     port: boundPort,
-    url: `ws://127.0.0.1:${boundPort}`,
-    httpUrl: `http://127.0.0.1:${boundPort}`,
+    ...relayUrls(boundPort, tls !== null),
     stop() {
       server.stop(true);
       db.close();

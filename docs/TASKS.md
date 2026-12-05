@@ -1,12 +1,12 @@
 # BREAKER — Concurrent AI-Agent Task Breakdown (`docs/TASKS.md`)
 
 > **Workflow Strategy:**  
-> * **Humans + Claude Design** own the **Design System & Visual Screen Layouts** (`docs/DESIGN.md`) so the UI looks bespoke and zero-slop.  
+> * **Humans + Claude Design** own the **Design System & Visual Screen Layouts** so the UI looks bespoke and zero-slop. Tokens: `src/index.css`; full original spec (silhouettes, type scale, blueprints): `git show 053a0ed^:docs/DESIGN.md` (file removed deliberately).  
 > * **AI Coding Agents** execute the **15 modular tasks below** across 3 parallel waves plus a single stabilization gate (`T15`) between Wave 1 and Wave 2, exposing clean headless TypeScript engines + a single `useBreakerSync()` hook that plugs straight into your Claude Design screens with zero friction!
 > * **Git & Testing Protocol for Every Task:** Each agent **MUST**:
 >   1. Work on its dedicated branch (`feat/TXX-<slug>` — use `git worktree add ../breaker-TXX -b feat/TXX-<slug>` if running multiple agents on one machine), never committing directly to `main`.
 >   2. Write real automated tests in its owned `*.test.ts(x)` file covering happy paths, edge cases, and `docs/SPEC.md` acceptance criteria.
->   3. Run **`bun test <owned-test-file>` AND `tsc --noEmit` before every commit**, making regular atomic commits (`feat(TXX): ...`, `test(TXX): ...`) staging **only** owned files.
+>   3. Run **`bun test <owned-test-file>` AND `bun run typecheck` (`tsc -b`; a bare `tsc --noEmit` checks nothing) before every commit**, making regular atomic commits (`feat(TXX): ...`, `test(TXX): ...`) staging **only** owned files.
 
 ---
 
@@ -44,7 +44,7 @@ WAVE 3 (Parallel Screen Wiring & Demo Hardening — Plugs Into Claude Design UI)
 ### `T01` — Bootstrap Vite + React 19 + Tailwind v4 + Offline PWA Config
 * **Wave:** 1 | **Branch:** `feat/T01-pwa-shell` | **Owner:** Agent 4 (Platform/PWA)
 * **Files Owned:** `package.json`, `vite.config.ts`, `index.html`, `src/main.tsx`, `src/App.tsx`, `src/index.css`, `src/__tests__/shell.test.tsx`
-* **Task:** Initialize Vite React-TS with Bun (`react-router-dom`, `zustand`, `dexie`, `dexie-react-hooks`, `d3-geo`, `lucide-react`, `qrcode`, `jsqr`, `@tailwindcss/vite`, `vite-plugin-pwa`). Configure routes `/hq`, `/field`, and `/` -> redirect `/hq`. Configure `vite-plugin-pwa` (`registerType: 'autoUpdate'`, `globPatterns: ['**/*.{js,css,html,ico,png,svg,json,geojson,woff2}']`). Define CSS custom properties from `docs/DESIGN.md` in `src/index.css`.
+* **Task:** Initialize Vite React-TS with Bun (`react-router-dom`, `zustand`, `dexie`, `dexie-react-hooks`, `d3-geo`, `lucide-react`, `qrcode`, `jsqr`, `@tailwindcss/vite`, `vite-plugin-pwa`). Configure routes `/hq`, `/field`, and `/` -> redirect `/hq`. Configure `vite-plugin-pwa` (`registerType: 'autoUpdate'`, `globPatterns: ['**/*.{js,css,html,ico,png,svg,json,geojson,woff2}']`). Define CSS custom properties from `docs/DESIGN.md` (removed since; recover with `git show 053a0ed^:docs/DESIGN.md`) in `src/index.css`.
 * **Done When:** `bun test src/__tests__/shell.test.tsx` verifies route resolution (`/hq`, `/field`) AND `bun run build` generates `dist/sw.js` precaching `.geojson` assets.
 
 ---
@@ -148,6 +148,8 @@ WAVE 3 (Parallel Screen Wiring & Demo Hardening — Plugs Into Claude Design UI)
   * Connects to `ws://<host>:8787` with automatic exponential reconnect AND bridges same-laptop tabs via `BroadcastChannel('breaker-28b-bus')`.
   * Supports an explicit **`simulatedOffline: boolean`** switch (plus `triggerTwoSecond2gBlip()` helper for Act I of `docs/DEMO.md`!) that hard-blocks WebSocket/`BroadcastChannel` egress so events queue visibly in `outbox` (`N × 28 B`) even when rehearsing on a single machine!
   * Tracks `lastSyncedByteCount` and `lastTransportUsed` for the top telemetry strip.
+* **T15 handoffs (`NOTES.md`):**
+  * §6.1 **[DEMO RISK]** `/hq` and `/field` share one IndexedDB per origin, so `simulatedOffline` cannot hide a queued `/field` report from `/hq`. Use one Dexie database per route (`new BreakerDexieDb('breaker-hq')` / `('breaker-field')`, passed as the last argument of the `db.ts` functions) so events cross tabs only through this transport; `resetDemo` must reach both.
 * **Done When:** `bun test src/sync/__tests__/transport.test.ts` verifies `simulatedOffline: true` blocks egress and queues `28 B` frames in `outbox`, and `triggerTwoSecond2gBlip()` flushes exact missing bytes (`AC-10`).
 
 ---
@@ -170,6 +172,13 @@ WAVE 3 (Parallel Screen Wiring & Demo Hardening — Plugs Into Claude Design UI)
 * **Task:** Expose a clean, strongly-typed React hook API so Claude Design UI components require **zero** inline business logic:
   * `useBreakerSync()` returns: `{ instance, events, reconciledStates, simulationResult, catalogBaselineResult, optimalPlan, conflicts, outboxEvents, telemetry, actions: { reportNodeStatus, requestResource, dispatchPlan, resolveConflict, ingestQrPayload, ingestRadioCode, setSimulatedOffline, trigger2gBlip, resetDemo, importTopologyJson } }` (where `catalogBaselineResult` runs `simulateCascade` on root GPZ faults with nominal `localBufferMinutes` so UI cards can display `PLAN PDF` vs `REALIA Z TERENU` drift with zero `contracts/` edits).
   * `useUiStore()` manages: `scrubberMinute (0..240)`, `isPlaying60x` (`requestAnimationFrame` / `100ms` interval advancing `1 sim min` per `16.6ms` = `60x` real-time!), `selectedZone`, `selectedNodeId`, `isHoveringIntervention`, `activeDrawer ('NONE' | 'CONFLICT' | 'AIRGAP_IN' | 'TOPOLOGY_IMPORT')`, `activeCrewId (101 | 102 | 103)`.
+* **T15 handoffs (`NOTES.md`):**
+  * §1.4 Pass the active fleet (`DEFAULT_EMERGENCY_ASSETS`) as the 3rd argument of `reconcileEventLog` so `dispatchedAssetIds` read `gen-mobilny-1`, not `asset-1`.
+  * §1.3 **[DEMO RISK]** `dispatchPlan` emits one `DISPATCH_INTERVENTION` per placement (`createFieldEvent` + `encodeDispatchMeta(numericAssetId, etaMinutes)`), and `simulationResult` is computed with `hypotheticalPlacements` rebuilt from `dispatchedAssetIds` × the asset list (ETA from `decodeDispatchMeta`). Dispatches never change `overriddenBufferMinutes`, so without this the map stays red after `ZADYSPOJ`.
+  * §4.5 Every transport (WebSocket, `BroadcastChannel`, QR, radio) calls one idempotent `ingestEvents(events)` funnel.
+  * §1.2 `ingestRadioCode` keeps the decoder's `parentHash: 0` (re-stamping it with the head would silently supersede the patrol report and hide the Act II conflict).
+  * §6.1 Use the per-route Dexie database from `T08`. §6.2 `importTopologyJson` must decide what happens to the existing log (recommended: `resetDemoEvents()`, since events key on `nodeNumericId`) and test it.
+  * **Extra Done-When:** after `dispatchPlan` on the Act II state — via the QR frame **and** via `ingestRadioCode('BRK1-N002-G000-90D5')` — `simulationResult` has `szpital-praski-dializy.failsAtMinute === null` and `commsBlackoutHorizonMinute === null`.
 * **Done When:** `bun test src/sync/__tests__/hooks.test.ts` verifies store/hook state transitions (`reportNodeStatus` -> updated `simulationResult` & `optimalPlan` -> `dispatchPlan` -> `resetDemo`) in `<10 ms`.
 
 ---
@@ -181,6 +190,9 @@ WAVE 3 (Parallel Screen Wiring & Demo Hardening — Plugs Into Claude Design UI)
   * Quiet `#1E293B` hairlines when nominal; animated directional pulsing red/amber `stroke-dashoffset` arcs along failing causal chains (`AC-02`).
   * Striped amber/magenta conflict ring when `node.dispute !== null`.
   * Dashed `#38BDF8` electric-cyan rescued path preview + `+360m` tags when `isHoveringIntervention` is true (`AC-08`).
+* **T15 handoffs (`NOTES.md`):**
+  * §7.1 Render `basemap.attribution` (`© OpenStreetMap contributors (ODbL)`) in a map corner (small `--text-muted` label) — required by the ODbL.
+  * N2/N4 A rescued node keeps `statusAtScrubber: 'BACKUP'` (it runs on a generator) — paint it cyan `RESCUED`, not amber. Show the `SAVED` cyan state only when `rescuedByIntervention && failsAtMinute === null`; nodes that are merely delayed (`POZ Jagiellońska T+75m → T+95m`) keep a countdown with their new time.
 * **Done When:** `bun test src/hq/__tests__/WarsawMap.test.tsx` verifies all 22 geometric markers, active cascade edge classes, conflict ring, and cyan rescued-arc state render with `0` network calls.
 
 ---
@@ -194,6 +206,11 @@ WAVE 3 (Parallel Screen Wiring & Demo Hardening — Plugs Into Claude Design UI)
   * Right-hand Urgency Queue (displaying crossed-out `~~PLAN PDF~~` vs `REALIA Z TERENU` drift badges when live field buffers diverge from static catalog assumptions) + `⚡ BREAK CASCADE` button (hover preview + 1-click `ZADYSPOJ`).
   * `ConflictDrawer` showing Patrol `#103` (`40m` skewed clock) vs Basement `#102` (`0m` QR/Radio) + 1-click causal resolve (`AC-06`).
   * `AirGapIngestModal` supporting live webcam `jsqr` scan + 19-char `BRK1-...` radio code paste/type + instant demo preset fallback.
+* **T15 handoffs (`NOTES.md`):**
+  * §1.2 `ConflictDrawer`: collapse competing leaves with identical `(status, bufferMinutes, requestedResource)` into one card (the same basement report via QR **and** radio would otherwise show 3 cards).
+  * N3 `urgencyQueue` starts with already-DOWN roots (`gpz-praga-polnoc`, `failsAtMinute: 0`). Show those in a separate `DOWN` strip; the countdown rail starts at the first future failure (`T+18m Pompownia`), matching `docs/DEMO.md`.
+  * N1 Every HUD number (`PREVENTABLE CASCADE CUT`, people saved, hospitals) comes from `optimalPlan` — never hard-coded. `src/__tests__/stabilization.test.ts` pins the `docs/DEMO.md` narration to the computed values.
+  * §3.5 With the `src/App.tsx` owner (Agent 4): replace `HqPlaceholder` with `HQPage` and update `src/__tests__/shell.test.tsx` (`data-testid="route-hq"`).
 * **Done When:** `bun test src/hq/__tests__/HQPage.test.tsx` verifies Urgency Queue ordering, `ConflictDrawer` resolution click, VHF radio code ingest, and `BREAK CASCADE` dispatch.
 
 ---
@@ -207,6 +224,9 @@ WAVE 3 (Parallel Screen Wiring & Demo Hardening — Plugs Into Claude Design UI)
   * 2-tap `ReportSheet` (`>= 56px` touch targets) for status + resource request chips (`⚡ Agregat`, `⛽ Paliwo`, `💧 Woda`, `🔧 Ekipa`) (`AC-11`).
   * `QrOutboxModal` rendering crisp static QR + 19-char `BRK1-...` VHF radio code.
   * Discreet `ChaosToolbar` (keyboard shortcut `Shift+C` or footer drawer) with 1-click stage presets: `[1. Burza GPZ Praga]`, `[2. Wstrzyknij Konflikt Pompowni]`, `[3. 2s Blip 2G]`, `[4. Reset Demo (Shift+R)]`.
+* **T15 handoffs (`NOTES.md`):**
+  * §3.5 With the `src/App.tsx` owner (Agent 4): replace `FieldPlaceholder` with `FieldPage` and update `src/__tests__/shell.test.tsx` (`data-testid="route-field"`).
+  * The `[AWARIA · 0m] + [⚡ Agregat]` path produces `DOWN / 0m / MOBILE_GENERATOR`, and its radio code `BRK1-N002-G000-90D5` now decodes to the same `DOWN` status (`contracts/wireCodec.ts`).
 * **Done When:** `bun test src/field/__tests__/FieldPage.test.tsx` verifies 2-tap fault + resource request queueing (`28 B`), `MISJA AKTYWNA` confirmation, and Chaos preset buttons.
 
 ---
@@ -218,4 +238,8 @@ WAVE 3 (Parallel Screen Wiring & Demo Hardening — Plugs Into Claude Design UI)
   * Write an automated integration test (`demoFlow.test.ts`) running every step of `docs/DEMO.md` programmatically against `crdt.ts` + `cascade.ts` + `solver.ts` + `wireCodec.ts` (`AC-02`..`AC-10`).
   * Build production PWA (`bun run build && bun run preview`), disable Wi-Fi, verify `F5` on `/hq` and `/field` (`0` failed requests, `AC-01`).
   * Finalize `README.md` screenshots & technology documentation required by BHL rules before the `11:45` presentation deadline.
-* **Done When:** `tsc --noEmit`, `bun test`, and offline `F5` check all pass with zero warnings.
+* **T15 handoffs (`NOTES.md`):**
+  * §1.1 / §1.3 `demoFlow.test.ts` covers Act II via the QR frame **and** the radio code, and asserts that `ZADYSPOJ` arrests the cascade on both paths (`src/__tests__/stabilization.test.ts` has the engine-level version).
+  * §1.5 Rehearse `docs/DEMO.md` pre-stage step 0: phone loads `https://<laptop-LAN-IP>:4173/field` once (self-signed cert accepted), then Airplane Mode + `F5` with `0` failed requests.
+  * §7.1 Credit OpenStreetMap (ODbL) in `README.md`.
+* **Done When:** `bun run typecheck`, `bun test`, and offline `F5` check all pass with zero warnings.

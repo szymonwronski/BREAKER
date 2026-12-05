@@ -64,15 +64,18 @@ flowchart LR
 | `contracts/wireCodec.ts` | **Agent / Eng 2 (Sync & CRDT)** | 28-byte `DataView` codec, CRC-32, 19-char `BRK1-...` VHF radio codec. |
 | `src/engine/cascade.ts` | **Agent / Eng 1 (Engine & Lead)** | Pure `AND`/`OR` lag-time simulator, causal chain builder, Comms Blackout Horizon. |
 | `src/engine/solver.ts` | **Agent / Eng 1 (Engine & Lead)** | Pruned `BREAK CASCADE` cut-set optimizer + ETA guard + counterfactual diff. |
-| `src/engine/__tests__/engine.test.ts` | **Agent / Eng 1 (Engine & Lead)** | Unit tests verifying `AC-02`, `AC-05`, `AC-07`, `AC-08`. |
+| `src/engine/__tests__/cascade.test.ts`, `src/engine/__tests__/solver.test.ts` | **Agent / Eng 1 (Engine & Lead)** | Unit tests verifying `AC-02`, `AC-03`, `AC-07`, `AC-08`. |
 | `src/sync/crdt.ts` | **Agent / Eng 2 (Sync & CRDT)** | Pure Pessimistic Safety-First CRDT reconciliation & `DisputedNodeState` builder. |
-| `src/sync/db.ts` | **Agent / Eng 2 (Sync & CRDT)** | `Dexie.js` IndexedDB tables (`events`, `outboxIds`, `customTopology`) + reset/import. |
+| `src/sync/db.ts` | **Agent / Eng 2 (Sync & CRDT)** | `Dexie.js` IndexedDB tables (`events`, `outbox`, `meta`) + reset/import. |
+| `src/sync/__tests__/*` | **Agent / Eng 2 (Sync & CRDT)** | `crdt.test.ts`, `db.test.ts`, `transport.test.ts`, `qr.test.ts`, `hooks.test.ts`. |
 | `src/sync/transport.ts` | **Agent / Eng 2 (Sync & CRDT)** | Unified sync engine (`WebSocket` + `BroadcastChannel` + simulated offline toggle). |
 | `src/sync/qr.ts` | **Agent / Eng 2 (Sync & CRDT)** | Static QR DataURL generator (`qrcode`) + `<canvas>` frame decoder (`jsqr`). |
 | `src/sync/useBreakerSync.ts` | **Agent / Eng 2 (Sync & CRDT)** | Single React hook exposing reconciled state, cascade result, actions & telemetry to UI! |
-| `server/relay.ts` | **Agent / Eng 2 (Sync & CRDT)** | Standalone `Bun.serve` WebSocket + `bun:sqlite` append-only delta relay. |
-| `public/warsaw.geojson` | **Agent / Eng 3 (HQ Cockpit)** | Offline simplified GeoJSON of Warsaw districts, Vistula river, and bridges (<250 KB). |
+| `server/relay.ts`, `server/__tests__/relay.test.ts`, `server/tsconfig.json` | **Agent / Eng 2 (Sync & CRDT)** | Standalone `Bun.serve` WebSocket + `bun:sqlite` append-only delta relay (optional TLS for `wss://`). |
+| `public/warsaw.geojson`, `scripts/build-warsaw-geojson.ts` | **Agent / Eng 3 (HQ Cockpit)** | Offline OSM-derived GeoJSON of Warsaw districts, Vistula, bridges, arterials (<200 KB) + its dev-time generator. |
+| `src/hq/geoProjection.ts`, `src/hq/__tests__/geoProjection.test.ts` | **Agent / Eng 3 (HQ Cockpit)** | `d3-geo` Mercator projection + basemap parser/loader. |
 | `src/store/useUiStore.ts` | **Agent / Eng 3 (HQ Cockpit)** | Client-only UI state (`scrubberMinute`, `isPlaying`, `hoveredPlan`, `selectedNodeId`, modals). |
-| `src/hq/*` (`HQPage.tsx`, `WarsawMap.tsx`, `TelemetryBar.tsx`, `FutureScrubber.tsx`, `TriageRail.tsx`, `ConflictDrawer.tsx`, `AirGapIngestModal.tsx`) | **Agent / Eng 3 (HQ Cockpit)** | Entire `/hq` tactical control-room interface (integrating Claude Design components). |
+| `src/hq/*` (`HQPage.tsx`, `WarsawMap.tsx`, `NodeMarker.tsx`, `TelemetryBar.tsx`, `FutureScrubber.tsx`, `TriageRail.tsx`, `ConflictDrawer.tsx`, `AirGapIngestModal.tsx`) | **Agent / Eng 3 (HQ Cockpit)** | Entire `/hq` tactical control-room interface (integrating Claude Design components). |
 | `src/field/*` (`FieldPage.tsx`, `ReportSheet.tsx`, `MissionBanner.tsx`, `QrOutboxModal.tsx`, `ChaosToolbar.tsx`) | **Agent / Eng 4 (Field & PWA)** | Entire `/field` `#000000` OLED crew terminal + stage Chaos Simulator presets. |
-| `src/App.tsx`, `src/main.tsx`, `vite.config.ts` | **Agent / Eng 4 (Field & PWA)** | Router shell (`/hq`, `/field`, `/` redirect) + `vite-plugin-pwa` offline pre-cache config. |
+| `src/App.tsx`, `src/main.tsx`, `src/index.css`, `vite.config.ts`, `src/__tests__/shell.test.tsx` | **Agent / Eng 4 (Field & PWA)** | Router shell (`/hq`, `/field`, `/` redirect) + `vite-plugin-pwa` offline pre-cache + HTTPS config. |
+| `tsconfig*.json`, `scripts/spike.ts`, `src/__tests__/stabilization.test.ts`, `NOTES.md` | **Agent / Eng 1 (Engine & Lead)** | Build/typecheck projects, spike benchmark, T15 stabilization guards, issue backlog. |

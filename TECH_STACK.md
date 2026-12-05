@@ -12,7 +12,7 @@
 | :--- | :--- | :--- |
 | **Language** | **TypeScript 5.x** (strict mode) | Shared domain contracts (`Node`, `CRDTEvent`, `CascadeResult`, `InterventionPlan`) across engine, sync layer, UI, and local relay. |
 | **Runtime & Package Manager** | **Bun 1.3+** | One binary for installs (`bun install`, text `bun.lock`), scripts (`bun run`), and the relay server. Runs `.ts` natively — no `tsx`/`ts-node` transpile step. |
-| **Frontend Runtime & Build** | **Vite 6** + **React 19** | Pure client-side SPA (no SSR/RSC hydration failure modes when offline). Fast HMR and static bundle output. |
+| **Frontend Runtime & Build** | **Vite 7** + **React 19** | Pure client-side SPA (no SSR/RSC hydration failure modes when offline). Fast HMR and static bundle output. |
 | **Offline PWA Engine** | **`vite-plugin-pwa`** (Workbox) | Pre-caches the entire app shell, fonts, local Warsaw GeoJSON map, and default topology graph so hard refresh (`F5`) works with zero internet (`0 network requests`). |
 | **Routing** | **`react-router-dom`** (v7 / v6) | Clean split between `/hq` (Crisis Center Command Cockpit) and `/field` (OLED Mobile Crew Terminal). |
 | **Styling & Design System** | **Tailwind CSS v4** (`@tailwindcss/vite`) | Swiss tactical control-room aesthetic (`#05070A` / `#000000` OLED dark themes, 1px structural borders, `tabular-nums` monospace timers). |
@@ -48,7 +48,7 @@
 6. **Single-Project Modular Layout (No Complex Workspace Build Chains):**  
    Use one Vite + TypeScript repository with strict directory ownership instead of multi-package `tsconfig` project references (`composite: true`). Exception: `server/` gets its own small `tsconfig.json` with `"types": ["bun"]` so Bun globals don't leak into the DOM-typed `src/`.
 7. **HTTPS on the LAN (Secure Context Required):**  
-   Service workers (offline PWA) and `getUserMedia` (QR camera) only work on `https://` or `localhost`. A phone opening `http://192.168.x.x` will get **no offline cache and no camera**. Serve HQ over HTTPS with a local cert (`mkcert` or `@vitejs/plugin-basic-ssl`), and use `wss://` for the relay.
+   Service workers (offline PWA) and `getUserMedia` (QR camera) only work on `https://` or `localhost`. A phone opening `http://192.168.x.x` will get **no offline cache and no camera**. `vite.config.ts` uses `@vitejs/plugin-basic-ssl` (self-signed HTTPS on all interfaces for `dev` and `preview`; accept the warning once per device), and the relay speaks `wss://` when `BREAKER_TLS_CERT` / `BREAKER_TLS_KEY` point at PEM files.
 
 ---
 
@@ -56,42 +56,45 @@
 
 ```text
 breaker/
+├── contracts/                  # LOCKED shared contracts (schema, api, 28 B wireCodec, sampleData) — import via contracts/index.ts
 ├── public/
-│   ├── warsaw.geojson          # Bundled offline vector geometry (~200 KB: Vistula, districts, arterials)
-│   └── icons/                  # PWA manifest icons
+│   ├── warsaw.geojson          # Bundled offline OSM-derived basemap (~58 KB: Vistula, districts, bridges, arterials)
+│   └── favicon.svg             # Source for vite-plugin-pwa generated icons
+├── scripts/
+│   ├── spike.ts                # Algorithm spike benchmark (bun run spike)
+│   └── build-warsaw-geojson.ts # Dev-time-only OSM -> warsaw.geojson generator
 ├── server/
-│   ├── relay.ts                # ~100-line Bun.serve WebSocket on-premise sync relay (bun:sqlite / events.jsonl)
+│   ├── relay.ts                # Bun.serve WebSocket relay (bun:sqlite append-only), optional TLS for wss://
+│   ├── __tests__/relay.test.ts
 │   └── tsconfig.json           # "types": ["bun"]
 ├── src/
-│   ├── types.ts                # Shared strict TS contract (locked in Hour 1)
-│   ├── data/
-│   │   └── warsawGraph.ts      # ~22 real Warsaw anchor nodes (OSM/UKE) + zonal dependency edges
-│   ├── engine/                 # [Engineer 1] Pure TS cascade simulator + BREAK CASCADE solver + bun test
+│   ├── engine/                 # [Engineer 1] Pure TS cascade simulator + BREAK CASCADE solver
 │   │   ├── cascade.ts          # AND/OR gate propagation + lag-time buffers + Comms Blackout Horizon
-│   │   ├── solver.ts           # Optimal cut-set intervention search (<20 ms)
-│   │   └── engine.test.ts      # Deterministic unit tests
-│   ├── sync/                   # [Engineer 2] Offline storage, binary codec, CRDT & transports
-│   │   ├── db.ts               # Dexie.js IndexedDB schema (events, outbox, topologyOverrides)
-│   │   ├── codec.ts            # ~28-byte DataView binary encoder/decoder + Base32/CRC-16 radio code
-│   │   ├── crdt.ts             # Pessimistic Safety-First CRDT merge & conflict detector
-│   │   ├── transport.ts        # Unified sync manager (WebSocket + BroadcastChannel + reconnect backoff)
-│   │   └── qr.ts               # Static QR encode/decode helpers (qrcode + jsqr)
+│   │   ├── solver.ts           # Pruned optimal cut-set intervention search (<20 ms)
+│   │   └── __tests__/          # cascade.test.ts, solver.test.ts
+│   ├── sync/                   # [Engineer 2] Offline storage, CRDT & transports
+│   │   ├── db.ts               # Dexie.js IndexedDB (events, outbox, meta)
+│   │   ├── crdt.ts             # Pessimistic Safety-First CRDT merge, HLC, field/resolve event builders
+│   │   ├── transport.ts        # Unified sync manager (WebSocket + BroadcastChannel + simulated offline)
+│   │   ├── qr.ts               # Static QR encode/decode helpers (qrcode + jsqr) + VHF radio helpers
+│   │   ├── useBreakerSync.ts   # Single headless React hook for the UI
+│   │   └── __tests__/
 │   ├── store/
-│   │   └── useBreakerStore.ts  # Zustand UI state (timeScrubberMin, playState, hoveredPlan, conflictDrawer)
+│   │   └── useUiStore.ts       # Zustand UI state (scrubberMinute, isPlaying60x, drawers, hover preview)
 │   ├── hq/                     # [Engineer 3] Crisis Center Command Cockpit (/hq)
-│   │   ├── HQPage.tsx
-│   │   ├── TelemetryBar.tsx    # Top 40px status strip (Offline, 28 B delta, Comms Window, Conflicts)
-│   │   ├── WarsawMap.tsx       # d3-geo SVG map + geometric node silhouettes + pulsing cascade arcs
-│   │   ├── FutureScrubber.tsx  # NOW → +4H timeline + PLAY 60x + Comms Blackout Zone hatch
-│   │   ├── TriageRail.tsx      # Countdown urgency queue + BREAK CASCADE CTA + counterfactual hover
-│   │   └── ConflictDrawer.tsx  # Side-by-side Pessimistic CRDT Conflict Inspector + 1-click resolve
+│   │   ├── geoProjection.ts    # d3-geo Mercator projection + basemap parser/loader
+│   │   ├── WarsawMap.tsx       # SVG map + NodeMarker.tsx geometric silhouettes + pulsing cascade arcs
+│   │   ├── HQPage.tsx, TelemetryBar.tsx, FutureScrubber.tsx, TriageRail.tsx, ConflictDrawer.tsx, AirGapIngestModal.tsx
+│   │   └── __tests__/
 │   ├── field/                  # [Engineer 4] Mobile Crew Terminal (/field) + Demo Chaos Harness
-│   │   ├── FieldPage.tsx       # Pure #000000 OLED UI, 2-tap fault & resource request reporting
-│   │   ├── QrSyncModal.tsx     # 1-frame static QR display + radio-code view + camera scanner
-│   │   └── ChaosPanel.tsx      # 1-click demo triggers (Storm, Conflict Inject, Simulate Offline)
-│   ├── App.tsx                 # React Router (/hq, /field)
+│   │   ├── FieldPage.tsx, ReportSheet.tsx, MissionBanner.tsx, QrOutboxModal.tsx, ChaosToolbar.tsx
+│   │   └── __tests__/
+│   ├── __tests__/              # shell.test.tsx (T01), stabilization.test.ts (T15), demoFlow.test.ts (T14)
+│   ├── App.tsx                 # React Router (/hq, /field, / -> /hq)
+│   ├── index.css               # Tailwind v4 @theme design tokens
 │   └── main.tsx
-├── vite.config.ts              # React + Tailwind v4 + vite-plugin-pwa (cache *.geojson, *.json)
+├── vite.config.ts              # React + Tailwind v4 + vite-plugin-pwa + self-signed HTTPS (basic-ssl)
+├── tsconfig*.json              # app / node / test / scripts (+ server/tsconfig.json) — `bun run typecheck` = tsc -b
 ├── package.json
 ├── bun.lock
 └── README.md                   # Required BHL project & technology documentation

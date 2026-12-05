@@ -32,7 +32,7 @@ Before writing a single line of code, read in this exact order:
      * Use clear conventional commit messages prefixed with your task ID: `feat(T02): implement AND/OR lag-time cascade simulator`.
      * Never run `git push --force`, `git reset --hard`, or modify `contracts/` without explicit coordinator approval.
 6. **Clean Headless-to-UI Seam (Claude Design Integration):**
-   * Humans are designing the visual components for `/hq` and `/field` using **Claude Design** (`docs/DESIGN.md`).
+   * Humans are designing the visual components for `/hq` and `/field` using **Claude Design**. `docs/DESIGN.md` was removed deliberately (`053a0ed`): design tokens live in `src/index.css` (Tailwind `@theme` utilities + the original `--bg-canvas`-style variables); silhouettes, type scale and screen blueprints are in `git show 053a0ed^:docs/DESIGN.md`.
    * Keep **100% of business logic, IndexedDB queries, CRDT conflict math, cascade simulation, and WebSocket/QR/Radio sync** cleanly encapsulated behind pure functions (`src/engine/*`, `src/sync/*`) and a single headless hook `useBreakerSync()` (`src/sync/useBreakerSync.ts`) so visual components stay thin, declarative, and effortless to restyle!
 7. **Mandatory Algorithmic Invariants (Proven in `scripts/spike.ts`):**
    * **Pruned Solver:** `src/engine/solver.ts` MUST filter candidate nodes to `canReceiveAsset && failsAtMinute !== null && failsAtMinute <= horizonMinutes` (`0.35 ms` on Warsaw, `5.68 ms` on 132 nodes). NEVER place a `MOBILE_GENERATOR` on a `SUBSTATION_GPZ` (`canReceiveMobileGenerator === false`).
@@ -42,7 +42,9 @@ Before writing a single line of code, read in this exact order:
 8. **Mandatory Automated Testing Policy (No Untested Code):**
    * **Every task MUST ship with automated tests (`*.test.ts` / `*.test.tsx` run via `bun test`).** Type-checking alone is NOT testing.
    * Write tests **alongside** implementation covering happy paths, edge cases, corrupted/malformed inputs, and exact `docs/SPEC.md` acceptance criteria (`AC-01`..`AC-12`).
-   * **Run `bun test` + `tsc --noEmit` BEFORE every `git commit`.** Never commit failing tests, `.skip` / `.todo` placeholders, or mocked-out assertions that bypass real `contracts/` logic.
+   * **Run `bun test` + `bun run typecheck` BEFORE every `git commit`.** `bun run typecheck` is `tsc -b` over every project (`src/`, tests, `server/`, `scripts/`, `contracts/`); a bare `tsc --noEmit` at the repo root checks **nothing** (root `tsconfig.json` has `"files": []`). When piping gate output (e.g. `| tail`), use `set -o pipefail` so a failing gate actually stops the commit. Never commit failing tests, `.skip` / `.todo` placeholders, or mocked-out assertions that bypass real `contracts/` logic.
+   * **Test typing & DOM setup:** tests live in `src/**/__tests__/` and are typechecked by `tsconfig.test.json` (`"types": ["bun", "vite/client"]`), excluded from `tsconfig.app.json` so Bun globals never leak into DOM code. `.tsx` tests call `GlobalRegistrator.register()` (`@happy-dom/global-registrator`) and then `await import(...)` React / Testing Library **at module top level** — RTL registers `beforeAll` on import, so importing it inside a hook fails (see `src/__tests__/shell.test.tsx`).
+   * **Concurrent agents:** `src/__tests__/shell.test.tsx` runs a real production build that briefly writes PWA icons into `public/`. Agents running `bun test` at the same time must use separate worktrees, never one shared working tree.
    * For UI tasks (`T11`–`T13`), include component/interaction smoke tests verifying key state transitions (nominal -> cascade -> hover rescue -> dispatch, and 2-tap offline outbox queueing).
 
 ---
@@ -51,6 +53,6 @@ Before writing a single line of code, read in this exact order:
 
 Before finishing your task:
 1. Automated unit/integration tests exist in your owned `__tests__/*.test.ts(x)` file and **100% pass** via `bun test`.
-2. `tsc --noEmit` passes with **zero** errors (`strict: true`, `noUncheckedIndexedAccess: true`).
+2. `bun run typecheck` (`tsc -b`) passes with **zero** errors (`strict: true`, `noUncheckedIndexedAccess: true`).
 3. All work + tests live on your dedicated `feat/<TASK_ID>-<slug>` branch with clean, atomic commits (`git status` clean, `git log` verified).
 4. No untracked temporary files or edits outside your assigned file ownership boundary.

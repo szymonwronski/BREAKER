@@ -5,6 +5,7 @@
 ---
 
 ## Pre-Stage Setup (T-2 Minutes Before Walking On Stage)
+0. **Pre-load the phone over HTTPS (secure context for the service worker):** on the laptop run `bun run build && bun run preview` (self-signed HTTPS on all interfaces). On the phone open `https://<laptop-LAN-IP>:4173/field`, accept the one-time certificate warning, let the page load fully, **then** switch the phone to Airplane Mode.
 1. **Laptop Screen (Projector, 1920×1080):**
    * Left 75% window: `/hq` (`MCZK Warszawa — Strefa Praga-Północ`, nominal green/quiet state, `22/22` nodes UP).
    * Right 25% docked narrow mobile viewport (or second window) + **Physical Smartphone in Airplane Mode** held by Presenter #2 on `/field` (`Brygada #102 — MPWiK`).
@@ -67,15 +68,15 @@
   * **Hover over Recommended Plan (`2:10`):**
     * Notice `GPZ Praga` (`110 kV`) is grayed out (`canReceiveMobileGenerator: false` — physical realism!) and `Szpital Praski` power is skipped (already has 240m diesel!).
     * Solver highlights **Choke Point #1: `Pompownia Praga` (`Agregat #1`, ETA `14m` vs `47m` hospital deadline = `+33m` safety margin!)** and **Choke Point #2: `Węzeł LTE Praga-Centralna` (`Agregat #2`, ETA `19m` vs `82m` blackout = `+63m` margin!)**.
-    * **Counterfactual Preview:** Doomed red edges turn **dashed cyan (`RESCUED`)** across `Pompownia → Szpital Praski → POZ Jagiellońska → Schron SP 50`, and HUD displays:
-      **`PREVENTABLE CASCADE CUT: 86% · SAVED: SZPITAL PRASKI + 42,000 LTE + 38,400 WATER`**.
+    * **Counterfactual Preview:** Doomed red edges turn **dashed cyan (`RESCUED`)** across `Pompownia → Szpital Praski` and `Węzeł LTE Praga-Centralna`, plus the cross-river `Szpital Dziecięcy Kopernika`; downstream `POZ Jagiellońska` and `Schron SP 50` gain time (`T+75m → T+95m`, `T+90m → T+120m`). HUD displays (all values computed live by `solver.ts`):
+      **`PREVENTABLE CASCADE CUT: 58.7% · SAVED: 82,700 OSÓB · 2 SZPITALE (PRASKI + KOPERNIKA) · COMMS BLACKOUT CLEARED`**.
 * **Click 8 (`2:35`) — Dispatch & Arrest the Cascade:**
   * Click **`[ZADYSPOJ ZASOBY (56 B)]`**.
   * **Visible Feedback:**
-    * Red pulsing cascade collapses back to calm emerald/cyan on the Warsaw map; `COMMS BLACKOUT` warning clears (`>6h SAFE`).
+    * The `GPZ → Pompownia → Szpital Praski` and `LTE Praga` arcs calm to steady cyan on the Warsaw map; `COMMS BLACKOUT` warning clears (`SAFE (>4h)`). Remaining red (`GPZ Praga` itself, `OSiR Targówek T+55m`) is honest: no trailer generator can feed a 110 kV bus — say so if asked.
     * `/field` view immediately receives the green mission card: **`MISJA AKTYWNA: PODŁĄCZ AGREGAT #1 → POMPOWNIA PRAGA (ETA 14 MIN)`** with a 1-tap **`[POTWIERDŹ PODPIĘCIE]`** button.
 * **Click 9 (`2:50`) — Scrub `+4H` One Last Time:**
-  * Drag timeline scrubber to `+240m` — `Szpital Praski Dializy` and `LTE Praga` remain solid green/cyan through the entire 4-hour storm window. End demo.
+  * Drag timeline scrubber to `+240m` — `Szpital Praski Dializy` and `LTE Praga` stay cyan `RESCUED` (running on Agregat #1 / #2) through the entire 4-hour storm window. End demo.
 
 ---
 
