@@ -16,6 +16,8 @@ import {
 import { simulateCascade } from '../engine/cascade.ts'
 import { computeOptimalIntervention, forecastFailMinutes } from '../engine/solver.ts'
 import { createFieldEvent, reconcileEventLog } from '../sync/crdt.ts'
+import { relayUrls, resolveTlsFromEnv } from '../../server/relay.ts'
+import viteConfig from '../../vite.config.ts'
 
 const INSTANCE = WARSAW_MCZK_INSTANCE
 const ASSETS = DEFAULT_EMERGENCY_ASSETS
@@ -121,5 +123,31 @@ describe('NOTES 1.1: radio-path rescue (engine + codec fix)', () => {
       hypotheticalPlacements: [placement],
     })
     expect(sim.nodeForecasts['pompownia-praga']!.failsAtMinute).toBe(30 + 360)
+  })
+})
+
+describe('NOTES 1.5: HTTPS / wss:// for phones on the LAN', () => {
+  test('vite dev + preview serve self-signed HTTPS on all interfaces', () => {
+    const plugins = ((viteConfig.plugins ?? []) as unknown[]).flat(3) as ({ name?: string } | null)[]
+    expect(plugins.some((p) => p?.name === 'vite:basic-ssl')).toBe(true)
+    expect(viteConfig.server?.host).toBe(true)
+    expect(viteConfig.preview?.host).toBe(true)
+  })
+
+  test('relay TLS is opt-in via BREAKER_TLS_CERT / BREAKER_TLS_KEY', () => {
+    const files: Record<string, string> = { '/c.pem': 'CERT', '/k.pem': 'KEY' }
+    const read = (path: string) => files[path]!
+    expect(resolveTlsFromEnv({}, read)).toBeNull()
+    expect(resolveTlsFromEnv({ BREAKER_TLS_CERT: '/c.pem', BREAKER_TLS_KEY: '/k.pem' }, read)).toEqual({
+      cert: 'CERT',
+      key: 'KEY',
+    })
+    expect(() => resolveTlsFromEnv({ BREAKER_TLS_CERT: '/c.pem' }, read)).toThrow(/both/)
+    expect(() => resolveTlsFromEnv({ BREAKER_TLS_KEY: '/k.pem' }, read)).toThrow(/both/)
+  })
+
+  test('relay advertises wss:// and https:// when TLS is on', () => {
+    expect(relayUrls(8787, true)).toEqual({ url: 'wss://127.0.0.1:8787', httpUrl: 'https://127.0.0.1:8787' })
+    expect(relayUrls(8787, false)).toEqual({ url: 'ws://127.0.0.1:8787', httpUrl: 'http://127.0.0.1:8787' })
   })
 })
