@@ -18,9 +18,12 @@ import { DISTRICT_PATHS, HALO_PATH, PLATE_HEIGHT, PLATE_LABELS, PLATE_WIDTH, RIV
 const I = WARSAW_MCZK_INSTANCE
 
 /** The model exactly as WarsawMap builds it at demo step `step` (UI store values from the scenario). */
-function modelAt(step: DemoStep, ui: { scrubberMinute?: number; isHoveringIntervention?: boolean; selectedNodeId?: string | null } = {}): MapModel {
+function modelAt(
+  step: DemoStep,
+  ui: { scrubberMinute?: number; isHoveringIntervention?: boolean; isPlanOpen?: boolean; selectedNodeId?: string | null } = {},
+): MapModel {
   const scenario = demoScenario(step, 'HQ')
-  const merged = { scrubberMinute: 0, isHoveringIntervention: false, selectedNodeId: null, ...scenario.ui, ...ui }
+  const merged = { scrubberMinute: 0, isHoveringIntervention: false, isPlanOpen: false, selectedNodeId: null, ...scenario.ui, ...ui }
   const derived = deriveBreakerState({ instance: I, events: scenario.events, scrubberMinute: merged.scrubberMinute })
   return buildMapModel({ instance: I, ...derived, ...merged })
 }
@@ -264,15 +267,15 @@ describe('map model across the DEMO.md steps', () => {
     expect(edge(m, 'gpz-praga-polnoc', 'przychodnia-jagiellonska')).toBeUndefined()
   })
 
-  test('step 7 without the hover: the plain step-6 forecast, no targets', () => {
-    const m = modelAt(7, { isHoveringIntervention: false })
+  test('step 7 without the hover or open plan: the plain step-6 forecast, no targets', () => {
+    const m = modelAt(7, { isHoveringIntervention: false, isPlanOpen: false })
     expect(m.reductionKpi).toBeNull()
     expect(m.nodes.some((n) => n.target)).toBe(false)
     expect(node(m, 'pompownia-praga').state).toBe('down')
   })
 
   test('step 8: dispatched assets keep their brackets and rescue paths without the hover', () => {
-    const m = modelAt(8, { isHoveringIntervention: false })
+    const m = modelAt(8, { isHoveringIntervention: false, isPlanOpen: false })
     expect(m.state).toBe('dispatched')
     expect(m.reductionKpi).toBeNull()
     expect(node(m, 'pompownia-praga').target).toBe(true)

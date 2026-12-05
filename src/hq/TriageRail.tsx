@@ -8,7 +8,7 @@ import {
 } from '../../contracts/index.ts'
 import { useUiStore } from '../store/useUiStore.ts'
 import { useBreakerSync } from '../sync/useBreakerSync.ts'
-import { Countdown, cx, formatCountdown, PixelIcon, Runway, Shape, shapeKindFor, Switch, type ShapeState } from '../ui/index.ts'
+import { Countdown, cx, facilityDisplayName, formatCountdown, PixelIcon, Runway, Shape, shapeKindFor, Switch, type ShapeState } from '../ui/index.ts'
 import { clockAt, formatPlayhead } from './FutureScrubber.tsx'
 import { NodeInspector, peopleLabel, shapeStateOf, SimulateNodeFailureButton, threatShapeState } from './NodeInspector.tsx'
 
@@ -54,8 +54,9 @@ interface QueueEntry {
 function QueueRow({ entry, scrubberMinute }: { entry: QueueEntry; scrubberMinute: number }) {
   const setSelectedNodeId = useUiStore((s) => s.setSelectedNodeId)
   const { node, forecast, failsAt, catalogFailsAt } = entry
+  const displayName = facilityDisplayName(node)
   const reason = forecast.bottleneckResource ? BOTTLENECK_LABEL[forecast.bottleneckResource] : 'Awaria'
-  const label = `${node.shortLabel}: ${formatCountdown(failsAt)}`
+  const label = `${displayName}: ${formatCountdown(failsAt)}`
   const drift = catalogFailsAt === null ? null : failsAt - catalogFailsAt
 
   return (
@@ -70,7 +71,7 @@ function QueueRow({ entry, scrubberMinute }: { entry: QueueEntry; scrubberMinute
       <div className="flex min-w-0 flex-col gap-1">
         <span className="flex items-center gap-2.5">
           <NodeGlyph node={node} state={threatShapeState(forecast)} />
-          <span className="truncate text-[15px] font-medium leading-5">{node.shortLabel}</span>
+          <span className="truncate text-[15px] font-medium leading-5">{displayName}</span>
         </span>
         <span className={cx(SUBTITLE, 'truncate text-text-2')}>
           {/* Off T0 the minutes left replace the head count, so the line stays on one row (hq-5). */}
@@ -103,7 +104,7 @@ function FailedRow({ entry }: { entry: QueueEntry }) {
     >
       <span className="flex items-center gap-2.5 text-[14px] leading-4.5 text-text-2">
         <NodeGlyph node={entry.node} state="down" />
-        {entry.node.shortLabel}
+        {facilityDisplayName(entry.node)}
       </span>
       <span className="font-mono text-[12px] text-alert">PADŁ {formatCountdown(entry.failsAt)}</span>
     </button>
@@ -143,7 +144,7 @@ function Dispatched() {
           <div key={`${placement.assetId}-${placement.targetNodeId}`} className="flex items-center gap-3.5">
             {kind && <Shape kind={kind} state={shapeStateOf(simulationResult.nodeForecasts[placement.targetNodeId])} />}
             <div className="flex flex-col gap-1.5">
-              <span className="text-[14px] font-medium leading-4.5">{node?.shortLabel ?? placement.targetNodeName}</span>
+              <span className="text-[14px] font-medium leading-4.5">{node ? facilityDisplayName(node) : placement.targetNodeName}</span>
               <DispatchedBadge placement={placement} />
             </div>
           </div>
@@ -167,6 +168,7 @@ function planMeta(placements: readonly InterventionPlacement[]): string {
 function InterventionFooter() {
   const { optimalPlan } = useBreakerSync()
   const setIsHoveringIntervention = useUiStore((s) => s.setIsHoveringIntervention)
+  const setIsPlanOpen = useUiStore((s) => s.setIsPlanOpen)
   return (
     <section className="flex-none border-t border-line px-7 pt-5.5 pb-6.5">
       {optimalPlan.placements.length === 0 ? (
@@ -179,7 +181,14 @@ function InterventionFooter() {
           icon="bolt"
           component="SimulateInterventionButton"
           meta={planMeta(optimalPlan.placements)}
-          onClick={() => setIsHoveringIntervention(true)}
+          onMouseEnter={() => setIsHoveringIntervention(true)}
+          onMouseLeave={() => setIsHoveringIntervention(false)}
+          onFocus={() => setIsHoveringIntervention(true)}
+          onBlur={() => setIsHoveringIntervention(false)}
+          onClick={() => {
+            setIsHoveringIntervention(false)
+            setIsPlanOpen(true)
+          }}
         >
           Symuluj interwencję
         </Switch>

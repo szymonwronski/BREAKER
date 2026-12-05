@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { BreakerEvent } from '../../contracts/index.ts'
+import { getActorProfile } from '../field/fieldMeta.ts'
 import { useBreakerSync } from '../sync/useBreakerSync.ts'
 import { useUiStore } from '../store/useUiStore.ts'
 import { PixelIcon, Switch, Tag, Countdown, cx, formatCountdown } from '../ui/index.ts'
@@ -32,6 +33,10 @@ function collapseLeaves(events: readonly BreakerEvent[]): Branch[] {
 function ConflictBranchCard({ branch, selected, active, onSelect }: { branch: Branch; selected: boolean; active: boolean; onSelect: () => void }) {
   const { event } = branch
   const request = REQUEST_LABEL[event.requestedResource]
+  const avatars = branch.actorIds
+    .map((id) => getActorProfile(id))
+    .filter((p): p is NonNullable<typeof p> => p !== null)
+
   return (
     <button
       type="button"
@@ -41,16 +46,32 @@ function ConflictBranchCard({ branch, selected, active, onSelect }: { branch: Br
       data-state={selected ? 'selected' : 'default'}
       onClick={onSelect}
       className={cx(
-        'box-border flex w-full cursor-pointer items-start gap-3.5 px-4 py-3.5 text-left text-text',
+        'box-border flex w-full cursor-pointer items-start gap-3 px-4 py-3.5 text-left text-text',
         selected ? 'border-2 border-text bg-text/4' : 'border border-line-2 bg-transparent',
       )}
     >
       <span
         aria-hidden="true"
-        className={cx('box-border flex size-4.5 flex-none items-center justify-center border-2', selected ? 'border-text' : 'border-text-3')}
+        className={cx('mt-0.5 box-border flex size-4.5 flex-none items-center justify-center border-2', selected ? 'border-text' : 'border-text-3')}
       >
         {selected && <span className="size-2 bg-text" />}
       </span>
+      {avatars.length > 0 && (
+        <span className="flex flex-none items-center -space-x-1.5">
+          {avatars.map((profile) => (
+            <img
+              key={profile.id}
+              src={profile.avatarUrl}
+              alt=""
+              width={28}
+              height={28}
+              data-component="CrewAvatar"
+              data-crew-id={profile.id}
+              className="pixelated block size-7 flex-none border border-line-2 bg-oled"
+            />
+          ))}
+        </span>
+      )}
       <span className="flex min-w-0 flex-1 flex-col gap-1.5">
         <span className="flex items-baseline justify-between gap-3">
           <span className="brk-tag text-[15px] leading-5 font-medium text-alert">

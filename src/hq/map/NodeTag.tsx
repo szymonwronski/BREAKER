@@ -27,9 +27,10 @@ export function NodeTag({ view, tag }: { readonly view: NodeView; readonly tag: 
       data-state={selected ? 'selected' : view.state}
       data-node-id={view.id}
       className={cx(
-        'pointer-events-none absolute flex flex-col gap-0.5 whitespace-nowrap px-2 py-1',
+        'pointer-events-none absolute flex flex-col gap-0.5 whitespace-nowrap px-2 py-1 transition-opacity duration-150',
         anchor.side === 'left' ? 'items-end' : 'items-start',
         selected ? 'bg-map/90 outline outline-1 outline-text' : 'bg-map/86',
+        view.outOfZone && !selected && 'opacity-35',
       )}
       style={{ ...position, top: placement.y + dy }}
     >

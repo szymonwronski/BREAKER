@@ -31,6 +31,8 @@ export interface ReportNodeStatusParams {
   readonly requestedResource?: RequestedResource
   /** Defaults to 900 on /hq and the active crew on /field. */
   readonly actorId?: number
+  /** When true, supersedes uncommitted local outbox drafts for the same `(nodeNumericId, actorId)`. */
+  readonly coalesceOutboxDraft?: boolean
 }
 
 export interface RequestResourceParams {
@@ -41,6 +43,8 @@ export interface RequestResourceParams {
   /** Defaults to the node's current buffer override. */
   readonly bufferMinutes?: number
   readonly actorId?: number
+  /** When true, supersedes uncommitted local outbox drafts for the same `(nodeNumericId, actorId)`. */
+  readonly coalesceOutboxDraft?: boolean
 }
 
 export type IngestQrResult =

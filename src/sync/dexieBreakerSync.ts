@@ -38,6 +38,7 @@ import {
   buildResolveEvents,
   deriveBreakerState,
   findNode,
+  findSupersedableOutboxDrafts,
   parseTopologyJson,
 } from './breakerCore.ts';
 import type {
@@ -60,6 +61,7 @@ import {
   getUnsyncedPackets,
   importCustomTopologyJson,
   markSynced,
+  replaceOutboxDraftEvents,
   resetDemoEvents,
   type AppendResult,
   type TopologyParseResult,
@@ -491,32 +493,86 @@ export function useDexieBreakerSync(
     async (params: ReportNodeStatusParams): Promise<BreakerEvent> => {
       const node = findNode(instanceRef.current, params.nodeId);
       const actorId = params.actorId ?? defaultActorRef.current;
+      let superseded: readonly string[] | null = null;
+      let parentHashOverride: number | undefined;
+      if (params.coalesceOutboxDraft) {
+        const [allEvs, unsynced] = await Promise.all([getAllEvents(db), getUnsyncedPackets(db)]);
+        const draft = findSupersedableOutboxDrafts(
+          allEvs,
+          new Set(unsynced.eventIds),
+          node.numericId,
+          actorId
+        );
+        if (draft) {
+          superseded = draft.supersededIds;
+          parentHashOverride = draft.baseParentHash;
+        }
+      }
       const encoded = buildReportEvent(
         params,
         node,
         reconciledRef.current,
-        nextHlc(actorId)
+        nextHlc(actorId),
+        parentHashOverride
       );
-      await ingestInternal([encoded.bytes], 'LOCAL_ORIGIN');
+      if (superseded) {
+        await replaceOutboxDraftEvents(
+          superseded,
+          [encoded.bytes],
+          { via: 'LOCAL_ORIGIN', enqueueOutbox: true, nowMs: nowRef.current() },
+          db
+        );
+        if (transportRef.current) await transportRef.current.flush();
+        await refreshFromDb();
+      } else {
+        await ingestInternal([encoded.bytes], 'LOCAL_ORIGIN');
+      }
       return encoded.event;
     },
-    [ingestInternal, nextHlc]
+    [db, ingestInternal, nextHlc, refreshFromDb]
   );
 
   const requestResource = useCallback(
     async (params: RequestResourceParams): Promise<BreakerEvent> => {
       const node = findNode(instanceRef.current, params.nodeId);
       const actorId = params.actorId ?? defaultActorRef.current;
+      let superseded: readonly string[] | null = null;
+      let parentHashOverride: number | undefined;
+      if (params.coalesceOutboxDraft) {
+        const [allEvs, unsynced] = await Promise.all([getAllEvents(db), getUnsyncedPackets(db)]);
+        const draft = findSupersedableOutboxDrafts(
+          allEvs,
+          new Set(unsynced.eventIds),
+          node.numericId,
+          actorId
+        );
+        if (draft) {
+          superseded = draft.supersededIds;
+          parentHashOverride = draft.baseParentHash;
+        }
+      }
       const encoded = buildRequestEvent(
         params,
         node,
         reconciledRef.current,
-        nextHlc(actorId)
+        nextHlc(actorId),
+        parentHashOverride
       );
-      await ingestInternal([encoded.bytes], 'LOCAL_ORIGIN');
+      if (superseded) {
+        await replaceOutboxDraftEvents(
+          superseded,
+          [encoded.bytes],
+          { via: 'LOCAL_ORIGIN', enqueueOutbox: true, nowMs: nowRef.current() },
+          db
+        );
+        if (transportRef.current) await transportRef.current.flush();
+        await refreshFromDb();
+      } else {
+        await ingestInternal([encoded.bytes], 'LOCAL_ORIGIN');
+      }
       return encoded.event;
     },
-    [ingestInternal, nextHlc]
+    [db, ingestInternal, nextHlc, refreshFromDb]
   );
 
   // A double click arrives before the first dispatch is stored; it must share that dispatch.

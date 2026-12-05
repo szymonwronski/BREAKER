@@ -234,13 +234,14 @@ export function buildReportEvent(
   node: InfrastructureNode,
   reconciledStates: StateMap,
   hlc: HybridLogicalClock,
+  parentHashOverride?: number,
 ): EncodedEvent {
   return createFieldEvent({
     nodeNumericId: node.numericId,
     status: params.status,
     requestedResource: params.requestedResource ?? 'NONE',
     bufferMinutes: params.bufferMinutes,
-    parentHash: reconciledStates[node.id]?.latestHeadHash ?? 0,
+    parentHash: parentHashOverride ?? reconciledStates[node.id]?.latestHeadHash ?? 0,
     hlc,
   })
 }
@@ -250,6 +251,7 @@ export function buildRequestEvent(
   node: InfrastructureNode,
   reconciledStates: StateMap,
   hlc: HybridLogicalClock,
+  parentHashOverride?: number,
 ): EncodedEvent {
   const current = reconciledStates[node.id]
   return createFieldEvent({
@@ -258,9 +260,47 @@ export function buildRequestEvent(
     status: params.status ?? current?.effectiveStatus ?? 'CRITICAL',
     requestedResource: params.resource,
     bufferMinutes: params.bufferMinutes ?? current?.overriddenBufferMinutes ?? 0,
-    parentHash: current?.latestHeadHash ?? 0,
+    parentHash: parentHashOverride ?? current?.latestHeadHash ?? 0,
     hlc,
   })
+}
+
+/**
+ * Finds uncommitted local outbox drafts for `(nodeNumericId, actorId)` that can be safely
+ * superseded when a crew edits status + resource on the same facility while offline.
+ * Never touches synced events, other actors, other nodes, or events referenced by anything else.
+ */
+export function findSupersedableOutboxDrafts(
+  events: readonly BreakerEvent[],
+  outboxEventIds: ReadonlySet<string>,
+  nodeNumericId: number,
+  actorId: number,
+): { readonly supersededIds: readonly string[]; readonly baseParentHash: number } | null {
+  if (outboxEventIds.size === 0) return null
+  const drafts = events.filter(
+    (ev) =>
+      outboxEventIds.has(ev.eventId) &&
+      ev.nodeNumericId === nodeNumericId &&
+      ev.hlc.actorId === actorId &&
+      (ev.eventType === 'STATUS_REPORT' || ev.eventType === 'RESOURCE_REQUEST'),
+  )
+  if (drafts.length === 0) return null
+
+  const draftIds = new Set(drafts.map((d) => d.eventId))
+  const draftCrcs = new Set(drafts.map((d) => d.crc32))
+  for (const ev of events) {
+    if (draftIds.has(ev.eventId)) continue
+    if (ev.nodeNumericId !== nodeNumericId) continue
+    if (draftCrcs.has(ev.parentHash)) return null
+    if (ev.eventType === 'CONFLICT_RESOLVE' && draftCrcs.has(ev.payloadMeta)) return null
+  }
+
+  // Pick the parentHash that points outside the superseded draft chain (the last committed head).
+  const rootDraft = drafts.find((d) => !draftCrcs.has(d.parentHash)) ?? drafts[0]!
+  return {
+    supersededIds: drafts.map((d) => d.eventId),
+    baseParentHash: rootDraft.parentHash,
+  }
 }
 
 /** One `DISPATCH_INTERVENTION` per placement whose node and asset exist and is not already dispatched there. */

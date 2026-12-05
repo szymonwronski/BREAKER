@@ -22,7 +22,7 @@ export type ActiveDrawer =
   | 'AIRGAP_IN'
   | 'TOPOLOGY_IMPORT';
 
-export type CrewActorId = 101 | 102 | 103;
+export type CrewActorId = 101 | 102 | 103 | 104;
 
 export interface UiState {
   readonly scrubberMinute: number;
@@ -30,6 +30,8 @@ export interface UiState {
   readonly selectedZone: ZoneId | 'ALL';
   readonly selectedNodeId: string | null;
   readonly isHoveringIntervention: boolean;
+  readonly isPlanOpen: boolean;
+  readonly isChaosOpen: boolean;
   readonly activeDrawer: ActiveDrawer;
   readonly activeCrewId: CrewActorId;
 
@@ -39,6 +41,9 @@ export interface UiState {
   readonly setSelectedZone: (zone: ZoneId | 'ALL') => void;
   readonly setSelectedNodeId: (nodeId: string | null) => void;
   readonly setIsHoveringIntervention: (hovering: boolean) => void;
+  readonly setIsPlanOpen: (open: boolean) => void;
+  readonly setIsChaosOpen: (open: boolean) => void;
+  readonly toggleChaosOpen: () => void;
   readonly setActiveDrawer: (drawer: ActiveDrawer) => void;
   readonly setActiveCrewId: (crewId: CrewActorId) => void;
   readonly resetUi: () => void;
@@ -64,6 +69,8 @@ export const useUiStore = create<UiState>((set, get) => ({
   selectedZone: 'ALL',
   selectedNodeId: null,
   isHoveringIntervention: false,
+  isPlanOpen: false,
+  isChaosOpen: false,
   activeDrawer: 'NONE',
   activeCrewId: 102,
 
@@ -106,11 +113,32 @@ export const useUiStore = create<UiState>((set, get) => ({
   },
 
   setSelectedNodeId(nodeId) {
-    set({ selectedNodeId: nodeId });
+    if (nodeId !== null) {
+      set({
+        selectedNodeId: nodeId,
+        isPlanOpen: false,
+        isHoveringIntervention: false,
+        activeDrawer: 'NONE',
+      });
+    } else {
+      set({ selectedNodeId: null });
+    }
   },
 
   setIsHoveringIntervention(hovering) {
     set({ isHoveringIntervention: hovering });
+  },
+
+  setIsPlanOpen(open) {
+    set(open ? { isPlanOpen: true, activeDrawer: 'NONE' } : { isPlanOpen: false, isHoveringIntervention: false });
+  },
+
+  setIsChaosOpen(open) {
+    set({ isChaosOpen: open });
+  },
+
+  toggleChaosOpen() {
+    set((s) => ({ isChaosOpen: !s.isChaosOpen }));
   },
 
   setActiveDrawer(drawer) {
@@ -129,6 +157,7 @@ export const useUiStore = create<UiState>((set, get) => ({
       selectedZone: 'ALL',
       selectedNodeId: null,
       isHoveringIntervention: false,
+      isPlanOpen: false,
       activeDrawer: 'NONE',
     });
   },

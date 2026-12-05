@@ -5,6 +5,7 @@ import { useBreakerSync } from '../sync/useBreakerSync.ts'
 import {
   Card,
   cx,
+  facilityDisplayName,
   HospitalDualRing,
   litCells,
   PixelIcon,
@@ -207,6 +208,7 @@ function drillTargetFor(node: InfrastructureNode, nodes: readonly Infrastructure
 export function SimulateNodeFailureButton({ target }: { target: InfrastructureNode }) {
   const { actions, reconciledStates } = useBreakerSync()
   const alreadyDown = reconciledStates[target.id]?.effectiveStatus === 'DOWN'
+  const label = facilityDisplayName(target)
   return (
     <Switch
       variant="alert"
@@ -214,10 +216,49 @@ export function SimulateNodeFailureButton({ target }: { target: InfrastructureNo
       component="SimulateNodeFailureButton"
       data-target={target.id}
       disabled={alreadyDown}
-      meta={`[ ${target.shortLabel.toUpperCase()} ]`}
+      meta={`[ ${label.toUpperCase()} ]`}
       onClick={() => void actions.reportNodeStatus({ nodeId: target.id, status: 'DOWN', bufferMinutes: 0 })}
     >
-      Symuluj awarię węzła
+      Symuluj awarię węzła · 0m
+    </Switch>
+  )
+}
+
+function RestoreNodeButton({ target, subtle = false }: { target: InfrastructureNode; subtle?: boolean }) {
+  const { actions } = useBreakerSync()
+  const restore = () =>
+    void actions.reportNodeStatus({
+      nodeId: target.id,
+      status: 'UP',
+      bufferMinutes: 0,
+      requestedResource: 'NONE',
+    })
+
+  if (subtle) {
+    return (
+      <button
+        type="button"
+        data-component="RestoreNodeButton"
+        data-target={target.id}
+        data-state="subtle"
+        onClick={restore}
+        className="brk-mono inline-flex h-9 w-full cursor-pointer items-center justify-center gap-2 border border-line-2 bg-transparent px-3 text-[11px] text-text-2 hover:border-text hover:text-text"
+      >
+        <PixelIcon name="check" size={11} />[ PRZYWRÓĆ SPRAWNOŚĆ WĘZŁA ]
+      </button>
+    )
+  }
+
+  return (
+    <Switch
+      variant="neutral"
+      icon="check"
+      component="RestoreNodeButton"
+      data-target={target.id}
+      meta="[ 28 B ]"
+      onClick={restore}
+    >
+      Przywróć sprawność węzła
     </Switch>
   )
 }
@@ -253,14 +294,35 @@ function InspectorGlyph({ node, forecast }: { node: InfrastructureNode; forecast
 
 /** Selected node: its dependency gates, inputs and local buffers. */
 export function NodeInspector({ nodeId }: { nodeId: string }) {
-  const { instance, simulationResult } = useBreakerSync()
+  const { instance, simulationResult, reconciledStates, actions } = useBreakerSync()
   const setSelectedNodeId = useUiStore((s) => s.setSelectedNodeId)
   const node = instance.nodes.find((n) => n.id === nodeId)
   if (!node) return null
 
   const forecast = simulationResult.nodeForecasts[node.id]
+  const reconciled = reconciledStates[node.id]
+  const displayName = facilityDisplayName(node)
   const detail = /\(([^)]+)\)\s*$/.exec(node.name)?.[1]
+  const metaLine = [
+    detail ? detail.replace(/ i /g, ' · ') : null,
+    node.peopleAffected > 0 ? peopleLabel(node) : null,
+  ]
+    .filter(Boolean)
+    .join(' · ')
   const provenance = [...new Set(node.dependencies.map((r) => PROVENANCE[r.provenance]))]
+
+  const isDown = reconciled?.effectiveStatus === 'DOWN' || forecast?.statusAtZero === 'DOWN'
+  const isDegraded =
+    !isDown && (reconciled?.effectiveStatus === 'CRITICAL' || reconciled?.effectiveStatus === 'BACKUP')
+  const upstreamCandidate = drillTargetFor(node, instance.nodes)
+  const upstreamGpz =
+    !isDown &&
+    !isDegraded &&
+    upstreamCandidate.id !== node.id &&
+    upstreamCandidate.type === 'SUBSTATION_GPZ' &&
+    reconciledStates[upstreamCandidate.id]?.effectiveStatus !== 'DOWN'
+      ? upstreamCandidate
+      : null
 
   return (
     <Card as="section" component="NodeInspector" state="selected" brackets="text" data-node-id={node.id} className="mx-7 mt-5 flex flex-none flex-col gap-4 px-4.5 pt-4.5 pb-5">
@@ -269,12 +331,9 @@ export function NodeInspector({ nodeId }: { nodeId: string }) {
           <InspectorGlyph node={node} forecast={forecast} />
           <div className="flex flex-col gap-0.5">
             <h2 className={cx(UPPER, 'm-0 text-[13px] font-medium leading-4.5')}>
-              {node.shortLabel} · węzeł {nodeNumber(node)}
+              {displayName} · węzeł {nodeNumber(node)}
             </h2>
-            <span className={META}>
-              {detail ? `${detail.replace(/ i /g, ' · ')} · ` : ''}
-              {node.peopleAffected > 0 && peopleLabel(node)}
-            </span>
+            {metaLine && <span className={META}>{metaLine}</span>}
           </div>
         </div>
         <button
@@ -283,7 +342,7 @@ export function NodeInspector({ nodeId }: { nodeId: string }) {
           data-component="InspectorClose"
           data-state="default"
           onClick={() => setSelectedNodeId(null)}
-          className="flex size-8 flex-none cursor-pointer items-center justify-center border border-line bg-transparent text-text-2"
+          className="flex size-8 flex-none cursor-pointer items-center justify-center border border-line bg-transparent text-text-2 hover:border-text hover:text-text"
         >
           <PixelIcon name="close" size={10} />
         </button>
@@ -292,7 +351,29 @@ export function NodeInspector({ nodeId }: { nodeId: string }) {
       {provenance.length > 0 && (
         <span className="font-mono text-[11px] leading-3.5 text-text-3">[ ŹRÓDŁO: {provenance.join(' · ')} ]</span>
       )}
-      <SimulateNodeFailureButton target={drillTargetFor(node, instance.nodes)} />
+      <div className="flex flex-col gap-2">
+        {isDown ? (
+          <RestoreNodeButton target={node} />
+        ) : (
+          <>
+            <SimulateNodeFailureButton target={node} />
+            {isDegraded && <RestoreNodeButton target={node} subtle />}
+            {upstreamGpz && (
+              <button
+                type="button"
+                data-component="SimulateUpstreamSourceButton"
+                data-target={upstreamGpz.id}
+                onClick={() =>
+                  void actions.reportNodeStatus({ nodeId: upstreamGpz.id, status: 'DOWN', bufferMinutes: 0 })
+                }
+                className="brk-mono inline-flex h-8 w-full cursor-pointer items-center justify-center gap-1.5 border border-line bg-transparent px-2.5 text-[11px] text-text-3 hover:border-alert/60 hover:text-alert"
+              >
+                [ Symuluj awarię źródła: {facilityDisplayName(upstreamGpz)} ]
+              </button>
+            )}
+          </>
+        )}
+      </div>
     </Card>
   )
 }

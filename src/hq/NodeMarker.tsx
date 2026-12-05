@@ -30,14 +30,17 @@ const ICON_TONE: Record<ShapeState, string> = {
 export interface NodeMarkerProps {
   readonly view: NodeView
   readonly onSelect: (nodeId: string) => void
+  readonly onHover?: (nodeId: string | null) => void
+  readonly hovered?: boolean
 }
 
-export function NodeMarker({ view, onSelect }: NodeMarkerProps) {
+export function NodeMarker({ view, onSelect, onHover, hovered = false }: NodeMarkerProps) {
   const { placement, state, kind, ring } = view
   const size = ring ? RING_PX : kind === null ? GENERATOR_PX : SHAPE_PX[placement.size === 'main' ? 'main' : 'secondary']
   const bracketKey = ring ? 'ring' : kind === null ? 'generator' : placement.size === 'main' ? 'main' : 'secondary'
   const brackets = view.selected ? BRACKETS.selected[bracketKey] : view.target ? BRACKETS.target[bracketKey] : null
   const bracketBox = brackets ? brackets[0] * 2 + 4 : 0
+  const zoneDimmed = view.outOfZone && !view.selected && !hovered
 
   const shape =
     kind === null ? (
@@ -54,6 +57,8 @@ export function NodeMarker({ view, onSelect }: NodeMarkerProps) {
       data-kind={kind ?? 'generator'}
       data-selected={view.selected ? '' : undefined}
       data-target={view.target ? '' : undefined}
+      data-out-of-zone={view.outOfZone ? '' : undefined}
+      data-hovered={hovered ? '' : undefined}
       className="absolute"
       style={{ left: placement.x, top: placement.y }}
     >
@@ -61,11 +66,18 @@ export function NodeMarker({ view, onSelect }: NodeMarkerProps) {
         type="button"
         aria-label={view.name}
         aria-pressed={view.selected}
-        onClick={() => onSelect(view.id)}
+        onClick={(e) => {
+          e.stopPropagation()
+          onSelect(view.id)
+        }}
+        onMouseEnter={() => onHover?.(view.id)}
+        onMouseLeave={() => onHover?.(null)}
+        onFocus={() => onHover?.(view.id)}
+        onBlur={() => onHover?.(null)}
         className={cx(
-          'absolute flex cursor-pointer items-center justify-center border-0 bg-transparent p-0',
+          'absolute flex cursor-pointer items-center justify-center border-0 bg-transparent p-0 transition-opacity duration-150',
           'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rescue',
-          view.dimmed && 'opacity-50',
+          zoneDimmed ? 'opacity-35' : view.dimmed && 'opacity-50',
         )}
         style={{ left: -size / 2, top: -size / 2, width: size, height: size }}
       >

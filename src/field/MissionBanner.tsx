@@ -2,8 +2,8 @@ import { useEffect } from 'react'
 import type { InfrastructureNode, InterventionPlacement } from '../../contracts/index.ts'
 import { useBreakerSync } from '../sync/useBreakerSync.ts'
 import { useUiStore } from '../store/useUiStore.ts'
-import { Brackets, Countdown, PixelIcon, Runway, Switch } from '../ui/index.ts'
-import { compactAssetLabel, compactMissionAssetShort } from './fieldMeta.ts'
+import { Brackets, Countdown, PixelIcon, Runway, Switch, facilityDisplayName } from '../ui/index.ts'
+import { ZONE_BACK_LABEL, compactAssetLabel, compactMissionAssetShort } from './fieldMeta.ts'
 
 export interface PinnedMissionStripProps {
   readonly placement: InterventionPlacement
@@ -15,7 +15,7 @@ export interface PinnedMissionStripProps {
  * Compact rescue-bracketed mission alert strip pinned at the top of `field-0`.
  */
 export function PinnedMissionStrip({ placement, targetNode, onOpen }: PinnedMissionStripProps) {
-  const targetLabel = targetNode?.shortLabel ?? placement.targetNodeName
+  const targetLabel = targetNode ? facilityDisplayName(targetNode) : placement.targetNodeName
   const assetShort = compactMissionAssetShort(placement.assetName)
 
   return (
@@ -48,7 +48,7 @@ export function PinnedMissionStrip({ placement, targetNode, onOpen }: PinnedMiss
 export interface MissionBannerProps {
   readonly placement: InterventionPlacement
   readonly targetNode?: InfrastructureNode
-  readonly onConfirmDone?: () => void
+  readonly onConfirmDone?: (placement: InterventionPlacement) => void
   readonly onBack?: () => void
 }
 
@@ -72,7 +72,7 @@ export function MissionBanner({ placement, targetNode, onConfirmDone, onBack }: 
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [onBack])
 
-  const targetLabel = targetNode?.shortLabel ?? placement.targetNodeName
+  const targetLabel = targetNode ? facilityDisplayName(targetNode) : placement.targetNodeName
   const assetLabel = compactAssetLabel(placement.assetName)
   const limitMinutes = Math.max(0, Math.round(placement.etaMinutes + placement.arrivalMarginMinutes))
   const marginMinutes = Math.round(placement.arrivalMarginMinutes)
@@ -86,7 +86,7 @@ export function MissionBanner({ placement, targetNode, onConfirmDone, onBack }: 
       requestedResource: 'NONE',
       actorId: activeCrewId,
     })
-    onConfirmDone?.()
+    onConfirmDone?.(placement)
   }
 
   return (
@@ -95,7 +95,18 @@ export function MissionBanner({ placement, targetNode, onConfirmDone, onBack }: 
       data-state="active"
       className="flex min-h-0 flex-1 flex-col gap-4 px-5 pt-3 pb-6"
     >
-      <div className="h-2 flex-none" />
+      {onBack && (
+        <button
+          type="button"
+          data-component="BackToListButton"
+          data-state="default"
+          onClick={onBack}
+          className="inline-flex h-11 cursor-pointer items-center gap-2.5 self-start border-0 bg-transparent px-1 text-[14px] text-text-2"
+        >
+          <PixelIcon name="back" size={12} />
+          Lista obiektów{targetNode ? ` (${ZONE_BACK_LABEL[targetNode.zone]})` : ''}
+        </button>
+      )}
 
       <Brackets
         tone="rescue"

@@ -17,12 +17,24 @@ import type {
   InterventionPlan,
   NodeCascadeForecast,
   ReconciledNodeState,
+  ZoneId,
 } from '../../../contracts/index.ts'
+import { facilityDisplayName } from '../../ui/facilityName.ts'
 import { formatCountdown } from '../../ui/time.ts'
 import { shapeKindFor, type ShapeKind, type ShapeState } from '../../ui/shapes.ts'
 import type { TextTone } from '../../ui/tones.ts'
 import { MARKER_RADIUS, edgeKey, layoutFor, type MapLayout, type NodePlacement } from './layout.ts'
 import { octilinearRoute, pathData, severedEdge, trimRoute, type Point, type RouteOrder } from './octilinear.ts'
+import { PLATE_HEIGHT, PLATE_WIDTH } from './plate.ts'
+
+export const MIN_MAP_ZOOM = 0.65
+export const MAX_MAP_ZOOM = 2.6
+
+export interface MapCamera {
+  readonly x: number
+  readonly y: number
+  readonly scale: number
+}
 
 export interface MapModelInput {
   readonly instance: AdministrativeInstance
@@ -34,7 +46,10 @@ export interface MapModelInput {
   readonly dispatchedPlacements: readonly InterventionPlacement[]
   readonly scrubberMinute: number
   readonly isHoveringIntervention: boolean
+  /** True when the InterventionPlan rail panel is explicitly open. */
+  readonly isPlanOpen?: boolean
   readonly selectedNodeId: string | null
+  readonly selectedZone?: ZoneId | 'ALL'
   /** Precomputed layout (memoise it per topology); derived from the instance when omitted. */
   readonly layout?: MapLayout
 }
@@ -85,6 +100,10 @@ export interface NodeView {
   readonly target: boolean
   /** A failed source while a plan is shown (hq-3 draws it at 50 %). */
   readonly dimmed: boolean
+  /** Outside the currently filtered zone (gently dimmed without hiding cross-zone arcs). */
+  readonly outOfZone: boolean
+  /** Concise status / countdown / buffer line for the hover tooltip. */
+  readonly statusSummary: string
   readonly ring: RingView | null
   readonly tag: TagView | null
   readonly name: string
@@ -221,12 +240,154 @@ function radiusOf(view: { readonly placement: NodePlacement; readonly ring: Ring
   return view.ring ? MARKER_RADIUS.ring : MARKER_RADIUS[view.placement.size]
 }
 
+function statusSummaryFor(params: {
+  readonly node: InfrastructureNode
+  readonly f: NodeCascadeForecast | undefined
+  readonly reconciled: ReconciledNodeState | undefined
+  readonly target: InterventionPlacement | undefined
+  readonly scrub: number
+}): string {
+  const { node, f, reconciled, target, scrub } = params
+  if (reconciled?.dispute) {
+    return `Konflikt · ${reconciled.dispute.pessimisticBufferMinutes} | ${reconciled.dispute.optimisticBufferMinutes}m`
+  }
+  if (target) {
+    return `Cel interwencji · ETA ${target.etaMinutes}m`
+  }
+  if (f && isRoot(f)) {
+    return `Awaria · ${formatCountdown(0)}`
+  }
+  if (f && f.failsAtMinute !== null && scrub > 0 && f.failsAtMinute <= scrub) {
+    return `Padł · ${formatCountdown(f.failsAtMinute)}`
+  }
+  if (f?.statusAtScrubber === 'DOWN') {
+    return 'Awaria · T+0'
+  }
+  if (f?.rescuedByIntervention && f.failsAtMinute === null) {
+    return 'Uratowany · 6h+'
+  }
+  if (f && f.failsAtMinute !== null) {
+    const remaining = scrub > 0 ? `za ${Math.max(0, f.failsAtMinute - scrub)}m` : formatCountdown(f.failsAtMinute)
+    return `Zagrożony · ${remaining}`
+  }
+  if (reconciled && reconciled.effectiveStatus !== 'UP' && reconciled.overriddenBufferMinutes !== null) {
+    return `Na zapasie · ${reconciled.overriddenBufferMinutes}m`
+  }
+  const buffers = node.dependencies.map((r) => r.localBufferMinutes).filter((m) => m > 0)
+  if (buffers.length > 0) {
+    return `W normie · bufor ${Math.min(...buffers)}m`
+  }
+  return node.type === 'SUBSTATION_GPZ' ? 'W normie · 110 kV' : 'W normie'
+}
+
+export function clampMapZoom(scale: number): number {
+  if (!Number.isFinite(scale)) return 1
+  return Math.min(MAX_MAP_ZOOM, Math.max(MIN_MAP_ZOOM, scale))
+}
+
+/** Computes a smooth framing camera for a zone (or full Warsaw plate when `ALL`). */
+export function computeZoneCamera(
+  zone: ZoneId | 'ALL',
+  layout: MapLayout,
+  nodes: readonly InfrastructureNode[],
+  viewportWidth: number,
+  viewportHeight: number,
+): MapCamera {
+  const vw = viewportWidth > 0 ? viewportWidth : PLATE_WIDTH
+  const vh = viewportHeight > 0 ? viewportHeight : PLATE_HEIGHT
+
+  if (zone === 'ALL') {
+    const fit = Math.min(vw / PLATE_WIDTH, vh / PLATE_HEIGHT)
+    const scale = clampMapZoom(fit < 1 ? Math.max(MIN_MAP_ZOOM, fit * 0.96) : 1)
+    return { x: 0, y: 0, scale }
+  }
+
+  const zonePoints = nodes
+    .filter((n) => n.zone === zone)
+    .map((n) => layout.placements[n.id])
+    .filter((p): p is NodePlacement => p !== undefined)
+
+  if (zonePoints.length === 0) return { x: 0, y: 0, scale: 1 }
+
+  let minX = Infinity
+  let maxX = -Infinity
+  let minY = Infinity
+  let maxY = -Infinity
+  for (const p of zonePoints) {
+    if (p.x < minX) minX = p.x
+    if (p.x > maxX) maxX = p.x
+    if (p.y < minY) minY = p.y
+    if (p.y > maxY) maxY = p.y
+  }
+
+  const cx = (minX + maxX) / 2
+  const cy = (minY + maxY) / 2
+  const boxW = Math.max(240, maxX - minX + 200)
+  const boxH = Math.max(200, maxY - minY + 180)
+  const rawScale = Math.min(vw / boxW, vh / boxH)
+  const scale = clampMapZoom(Math.min(1.85, Math.max(0.85, rawScale)))
+  return {
+    x: Math.round((PLATE_WIDTH / 2 - cx) * scale),
+    y: Math.round((PLATE_HEIGHT / 2 - cy) * scale),
+    scale,
+  }
+}
+
+export interface HoverEdgeView {
+  readonly key: string
+  readonly from: string
+  readonly to: string
+  readonly d: string
+}
+
+/**
+ * Immediate upstream/downstream dependency edges for a hovered node that are not already drawn in
+ * `model.edges`, so hovering ANY of the 22 nodes illuminates all direct structural connections.
+ */
+export function extraConnectedHoverEdges(
+  hoveredNodeId: string,
+  model: MapModel,
+  nodes: readonly InfrastructureNode[],
+): readonly HoverEdgeView[] {
+  const existing = new Set(model.edges.map((e) => e.key))
+  const viewById = new Map(model.nodes.map((v) => [v.id, v]))
+  const pairs = new Map<string, [string, string]>()
+
+  for (const node of nodes) {
+    for (const rule of node.dependencies) {
+      for (const inputId of rule.inputNodeIds) {
+        if (inputId === node.id) continue
+        if (node.id === hoveredNodeId || inputId === hoveredNodeId) {
+          const key = edgeKey(inputId, node.id)
+          if (!existing.has(key)) pairs.set(key, [inputId, node.id])
+        }
+      }
+    }
+  }
+
+  const out: HoverEdgeView[] = []
+  for (const [key, [from, to]] of pairs) {
+    const a = viewById.get(from)
+    const b = viewById.get(to)
+    if (!a || !b) continue
+    const hint = model.layout.routes[key]
+    const route = Array.isArray(hint)
+      ? [a.placement, ...hint, b.placement]
+      : octilinearRoute(a.placement, b.placement, hint as RouteOrder | undefined)
+    const trimmed = trimRoute(route, radiusOf(a), radiusOf(b))
+    if (trimmed.length > 0) out.push({ key, from, to, d: pathData(trimmed) })
+  }
+  return out
+}
+
 export function buildMapModel(input: MapModelInput): MapModel {
   const { instance, reconciledStates, simulationResult, catalogBaselineResult, optimalPlan, dispatchedPlacements } = input
   const layout = input.layout ?? layoutFor(instance.nodes)
   const scrub = input.scrubberMinute
-  const planShown = input.isHoveringIntervention && optimalPlan.placements.length > 0
-  const shown = input.isHoveringIntervention ? input.previewResult : simulationResult
+  const selectedZone = input.selectedZone ?? 'ALL'
+  const previewActive = input.isHoveringIntervention || Boolean(input.isPlanOpen)
+  const planShown = previewActive && optimalPlan.placements.length > 0
+  const shown = previewActive ? input.previewResult : simulationResult
   const horizon = shown.horizonMinutes || HORIZON_FALLBACK
   const targetPlacements = new Map<string, InterventionPlacement>()
   for (const p of dispatchedPlacements) targetPlacements.set(p.targetNodeId, p)
@@ -242,9 +403,10 @@ export function buildMapModel(input: MapModelInput): MapModel {
     const reconciled = reconciledStates[node.id]
     const state = nodeState(f, reconciled)
     const main = placement.size === 'main'
-    const name = placement.label ?? node.shortLabel
+    const name = placement.label ?? facilityDisplayName(node)
     const selected = input.selectedNodeId === node.id
     const target = targetPlacements.get(node.id)
+    const outOfZone = selectedZone !== 'ALL' && node.zone !== selectedZone
 
     let ring: RingView | null = null
     const generatorId = node.type === 'MEDICAL' && main ? backupGeneratorOf(node, byId) : null
@@ -268,6 +430,8 @@ export function buildMapModel(input: MapModelInput): MapModel {
       selected,
       target: target !== undefined,
       dimmed: planMode && isRoot(f),
+      outOfZone,
+      statusSummary: statusSummaryFor({ node, f, reconciled, target, scrub }),
       ring,
       name,
       tag: tagFor({ node, f, reconciled, catalog: catalogBaselineResult.nodeForecasts[node.id], placement, name, main, state, selected, target, planMode, scrub }),

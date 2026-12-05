@@ -1,14 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   DEMO_EVENT_1_GPZ_DOWN,
   DEMO_EVENT_2A_PUMP_OPTIMISTIC,
   DEMO_EVENT_2B_PUMP_DEAD_CONFLICT,
 } from '../../contracts/index.ts'
+import { useUiStore } from '../store/useUiStore.ts'
 import { useBreakerSync } from '../sync/useBreakerSync.ts'
-import { Kbd, cx } from '../ui/index.ts'
+import { Kbd, PixelIcon, cx } from '../ui/index.ts'
 
 export interface ChaosToolbarProps {
-  /** Initial visibility (toggled at runtime with Shift+C). */
+  /** Initial visibility (toggled at runtime with Shift+C or the Scenariusze demo button). */
   readonly defaultOpen?: boolean
   readonly className?: string
 }
@@ -21,11 +22,43 @@ function isEditableTarget(target: EventTarget | null): boolean {
 
 /**
  * Discreet stage control toolbar (`design/field/stage-chaos-and-import.html`).
- * Toggles with Shift+C; Shift+R triggers deterministic `<50 ms` demo reset.
+ * Toggles with Shift+C or `[ SCENARIUSZE DEMO ]`; Shift+R triggers deterministic `<50 ms` demo reset.
+ * Positioned at top-center below the top bar so it never overlaps `Schron SP 50` or `MapAttribution`.
  */
 export function ChaosToolbar({ defaultOpen = false, className }: ChaosToolbarProps) {
   const { telemetry, actions } = useBreakerSync()
-  const [open, setOpen] = useState(defaultOpen)
+  const open = useUiStore((s) => s.isChaosOpen)
+  const setOpen = useUiStore((s) => s.setIsChaosOpen)
+  const toggleOpen = useUiStore((s) => s.toggleChaosOpen)
+
+  const [blipFeedback, setBlipFeedback] = useState<string | null>(null)
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    if (defaultOpen) setOpen(true)
+    return () => setOpen(false)
+  }, [defaultOpen, setOpen])
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current !== null) clearTimeout(feedbackTimerRef.current)
+    }
+  }, [])
+
+  const runBlip = useCallback(async () => {
+    if (feedbackTimerRef.current !== null) {
+      clearTimeout(feedbackTimerRef.current)
+      feedbackTimerRef.current = null
+    }
+    setBlipFeedback('BLIP 2G AKTYWNY...')
+    const result = await actions.trigger2gBlip(2000)
+    const total = result.sentBytes + result.receivedBytes
+    setBlipFeedback(total > 0 ? `ZSYNCHRONIZOWANO · ${total} B` : 'SYNC OK · 0 B W KOLEJCE')
+    feedbackTimerRef.current = setTimeout(() => {
+      setBlipFeedback(null)
+      feedbackTimerRef.current = null
+    }, 2600)
+  }, [actions])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -36,7 +69,7 @@ export function ChaosToolbar({ defaultOpen = false, className }: ChaosToolbarPro
       if (event.shiftKey) {
         if (key === 'C') {
           event.preventDefault()
-          setOpen((prev) => !prev)
+          toggleOpen()
         } else if (key === 'R') {
           event.preventDefault()
           void actions.resetDemo()
@@ -56,7 +89,7 @@ export function ChaosToolbar({ defaultOpen = false, className }: ChaosToolbarPro
         )
       } else if (key === '3') {
         event.preventDefault()
-        void actions.trigger2gBlip(2000)
+        void runBlip()
       } else if (key === '4') {
         event.preventDefault()
         actions.setSimulatedOffline(!telemetry.simulatedOffline)
@@ -65,7 +98,7 @@ export function ChaosToolbar({ defaultOpen = false, className }: ChaosToolbarPro
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [actions, open, telemetry.simulatedOffline])
+  }, [actions, open, runBlip, telemetry.simulatedOffline, toggleOpen])
 
   if (!open) return null
 
@@ -81,7 +114,7 @@ export function ChaosToolbar({ defaultOpen = false, className }: ChaosToolbarPro
   }
 
   const triggerBlip = () => {
-    void actions.trigger2gBlip(2000)
+    void runBlip()
   }
 
   const toggleOffline = () => {
@@ -89,11 +122,14 @@ export function ChaosToolbar({ defaultOpen = false, className }: ChaosToolbarPro
   }
 
   const triggerReset = () => {
+    setBlipFeedback(null)
     void actions.resetDemo()
   }
 
   const btnBase =
-    'brk-tag inline-flex h-7 cursor-pointer items-center gap-2 whitespace-nowrap border border-transparent bg-transparent px-2.5 text-[11px] leading-3.5'
+    'brk-tag inline-flex h-7 cursor-pointer items-center gap-2 whitespace-nowrap border border-transparent bg-transparent px-2.5 text-[11px] leading-3.5 hover:border-line-2'
+
+  const statusText = telemetry.blipActive ? 'BLIP 2G AKTYWNY...' : blipFeedback
 
   return (
     <div
@@ -102,7 +138,7 @@ export function ChaosToolbar({ defaultOpen = false, className }: ChaosToolbarPro
       data-component="ChaosBar"
       data-state="open"
       className={cx(
-        'fixed bottom-3 left-1/2 z-40 flex max-w-[calc(100vw-16px)] -translate-x-1/2 flex-wrap items-center gap-0.5 bg-panel py-1 pr-1 pl-3 outline outline-1 outline-line-2 sm:bottom-23 sm:h-9 sm:flex-nowrap sm:py-0',
+        'fixed top-15 left-1/2 z-40 flex max-w-[calc(100vw-16px)] -translate-x-1/2 flex-wrap items-center gap-0.5 bg-panel py-1 pr-1 pl-3 outline outline-1 outline-line-2 sm:h-9 sm:flex-nowrap sm:py-0',
         className,
       )}
     >
@@ -164,6 +200,27 @@ export function ChaosToolbar({ defaultOpen = false, className }: ChaosToolbarPro
       >
         <Kbd>⇧R</Kbd>
         Reset
+      </button>
+
+      {statusText && (
+        <span
+          role="status"
+          data-component="ChaosBlipStatus"
+          data-state={telemetry.blipActive ? 'active' : 'synced'}
+          className="brk-mono ml-1 border border-rescue/60 bg-rescue-tint px-2 py-0.5 text-[10px] leading-3.5 whitespace-nowrap text-rescue"
+        >
+          {statusText}
+        </span>
+      )}
+
+      <button
+        type="button"
+        aria-label="Zamknij pasek demo"
+        data-component="ChaosClose"
+        onClick={() => setOpen(false)}
+        className="ml-0.5 flex size-7 flex-none cursor-pointer items-center justify-center border border-transparent bg-transparent text-text-3 hover:border-line-2 hover:text-text"
+      >
+        <PixelIcon name="close" size={10} />
       </button>
     </div>
   )

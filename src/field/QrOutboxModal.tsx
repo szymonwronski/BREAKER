@@ -1,9 +1,9 @@
-import { useEffect, useMemo } from 'react'
-import { PACKET_BYTE_LENGTH } from '../../contracts/index.ts'
+import { useEffect, useMemo, useState } from 'react'
+import { PACKET_BYTE_LENGTH, type BreakerEvent } from '../../contracts/index.ts'
 import { generateOutboxQrDataUrl, pickRadioCodeEvent, radioCodeForEvent } from '../sync/qr.ts'
 import { useBreakerSync } from '../sync/useBreakerSync.ts'
-import { PixelIcon, Switch } from '../ui/index.ts'
-import { pluralizePackets } from './fieldMeta.ts'
+import { PixelIcon, facilityDisplayName } from '../ui/index.ts'
+import { formatNodeCode, pluralizePackets } from './fieldMeta.ts'
 
 export interface QrOutboxModalProps {
   readonly onClose: () => void
@@ -11,10 +11,12 @@ export interface QrOutboxModalProps {
 
 /**
  * Air-gap offline outbox view (`design/field/field-2-outbox-qr-radio.html`).
- * Encodes unsynced 28-byte frames into 1 static QR code + 19-char CRC-16 VHF radio code.
+ * Encodes unsynced 28-byte frames into 1 static QR code + 19-char CRC-16 VHF radio codes
+ * with `< Pakiet 1 / N >` stepping when multiple packets are queued.
  */
 export function QrOutboxModal({ onClose }: QrOutboxModalProps) {
-  const { outboxEvents, actions } = useBreakerSync()
+  const { instance, outboxEvents, actions } = useBreakerSync()
+  const [packetIndex, setPacketIndex] = useState(0)
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -32,15 +34,36 @@ export function QrOutboxModal({ onClose }: QrOutboxModalProps) {
 
   const qrResult = useMemo(() => generateOutboxQrDataUrl(outboxEvents), [outboxEvents])
 
-  const radioResult = useMemo(() => {
-    const urgent = pickRadioCodeEvent(outboxEvents)
-    return urgent ? radioCodeForEvent(urgent) : null
+  // Put the most urgent radio-encodable event first so index 0 matches `pickRadioCodeEvent`.
+  const radioEvents = useMemo<readonly BreakerEvent[]>(() => {
+    const encodable = outboxEvents.filter((ev) => radioCodeForEvent(ev).ok)
+    const urgent = pickRadioCodeEvent(encodable)
+    if (!urgent) return encodable
+    return [urgent, ...encodable.filter((ev) => ev.eventId !== urgent.eventId)]
   }, [outboxEvents])
+
+  const safeIndex = radioEvents.length === 0 ? 0 : Math.min(packetIndex, radioEvents.length - 1)
+
+  useEffect(() => {
+    if (packetIndex !== safeIndex) setPacketIndex(safeIndex)
+  }, [packetIndex, safeIndex])
+
+  const activeRadioEvent = radioEvents[safeIndex] ?? null
+
+  const radioResult = useMemo(
+    () => (activeRadioEvent ? radioCodeForEvent(activeRadioEvent) : null),
+    [activeRadioEvent],
+  )
 
   const radioGroups = useMemo(() => {
     if (!radioResult || !radioResult.ok) return null
     return radioResult.code.split('-')
   }, [radioResult])
+
+  const activeRadioNode = useMemo(() => {
+    if (!activeRadioEvent) return null
+    return instance.nodes.find((n) => n.numericId === activeRadioEvent.nodeNumericId) ?? null
+  }, [activeRadioEvent, instance.nodes])
 
   const handleMarkSynced = async () => {
     await actions.markOutboxSynced()
@@ -64,7 +87,7 @@ export function QrOutboxModal({ onClose }: QrOutboxModalProps) {
           data-component="CloseButton"
           data-state="default"
           onClick={onClose}
-          className="flex size-12 flex-none cursor-pointer items-center justify-center border border-line-2 bg-transparent text-text-2"
+          className="flex size-12 flex-none cursor-pointer items-center justify-center border border-line-2 bg-transparent text-text-2 hover:border-text hover:text-text"
         >
           <PixelIcon name="close" size={14} />
         </button>
@@ -94,7 +117,47 @@ export function QrOutboxModal({ onClose }: QrOutboxModalProps) {
       </div>
 
       <div className="flex flex-col gap-2">
-        <span className="brk-tag text-[12px] leading-4 text-text-3">Opt 2 // kod radiowy VHF (CRC-16)</span>
+        <div className="flex items-center justify-between gap-2">
+          <span className="brk-tag text-[12px] leading-4 text-text-3">Opt 2 // kod radiowy VHF (CRC-16)</span>
+          {radioEvents.length > 1 && (
+            <div data-component="RadioPacketPager" className="flex items-center gap-1">
+              <button
+                type="button"
+                aria-label="Poprzedni pakiet"
+                data-component="RadioPacketPrev"
+                disabled={safeIndex === 0}
+                onClick={() => setPacketIndex((i) => Math.max(0, i - 1))}
+                className="brk-mono flex h-7 w-7 cursor-pointer items-center justify-center border border-line-2 bg-transparent text-[12px] text-text disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                &lt;
+              </button>
+              <span
+                data-component="RadioPacketCounter"
+                className="brk-mono px-1.5 text-[11px] leading-4 whitespace-nowrap text-text-2"
+              >
+                Pakiet {safeIndex + 1} / {radioEvents.length}
+              </span>
+              <button
+                type="button"
+                aria-label="Następny pakiet"
+                data-component="RadioPacketNext"
+                disabled={safeIndex >= radioEvents.length - 1}
+                onClick={() => setPacketIndex((i) => Math.min(radioEvents.length - 1, i + 1))}
+                className="brk-mono flex h-7 w-7 cursor-pointer items-center justify-center border border-line-2 bg-transparent text-[12px] text-text disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                &gt;
+              </button>
+            </div>
+          )}
+        </div>
+
+        {activeRadioEvent && (
+          <span data-component="RadioPacketMeta" className="brk-mono text-[11px] leading-3.5 text-text-3">
+            {formatNodeCode(activeRadioEvent.nodeNumericId)}
+            {activeRadioNode ? ` · ${facilityDisplayName(activeRadioNode)}` : ''}
+          </span>
+        )}
+
         <div
           role="group"
           aria-label={radioResult?.ok ? `Kod radiowy ${radioResult.code}` : 'Brak kodu radiowego'}
@@ -113,29 +176,21 @@ export function QrOutboxModal({ onClose }: QrOutboxModalProps) {
         </div>
       </div>
 
-      <div className="mt-auto flex flex-col gap-1.5">
-        <Switch
-          variant="neutral"
-          size="lg"
-          component="CloseButton"
-          onClick={onClose}
-          className="border-2"
-        >
-          Zamknij
-        </Switch>
-        <button
-          type="button"
-          data-component="MarkSyncedButton"
-          data-state={count === 0 ? 'disabled' : 'default'}
-          disabled={count === 0}
-          onClick={() => {
-            void handleMarkSynced()
-          }}
-          className="brk-mono h-12 cursor-pointer border-0 bg-transparent text-[13px] text-text-2 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          [ OZNACZ JAKO ZSYNCHRONIZOWANE ]
-        </button>
-      </div>
+      {count > 0 && (
+        <div className="mt-auto flex flex-col">
+          <button
+            type="button"
+            data-component="MarkSyncedButton"
+            data-state="default"
+            onClick={() => {
+              void handleMarkSynced()
+            }}
+            className="brk-mono h-12 cursor-pointer border border-line-2 bg-transparent text-[13px] text-text-2 hover:border-text hover:text-text"
+          >
+            [ OZNACZ JAKO ZSYNCHRONIZOWANE ]
+          </button>
+        </div>
+      )}
     </section>
   )
 }

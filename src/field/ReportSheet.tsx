@@ -55,6 +55,7 @@ export function ReportSheet({ node, onBack, onOpenOutbox }: ReportSheetProps) {
       bufferMinutes,
       requestedResource,
       actorId: activeCrewId,
+      coalesceOutboxDraft: true,
     })
     setLastSavedBytes(PACKET_BYTE_LENGTH)
   }
@@ -67,6 +68,7 @@ export function ReportSheet({ node, onBack, onOpenOutbox }: ReportSheetProps) {
         bufferMinutes: overriddenBuffer ?? 0,
         requestedResource: 'NONE',
         actorId: activeCrewId,
+        coalesceOutboxDraft: true,
       })
       setLastSavedBytes(PACKET_BYTE_LENGTH)
       return
@@ -78,6 +80,7 @@ export function ReportSheet({ node, onBack, onOpenOutbox }: ReportSheetProps) {
       status: isUp ? 'CRITICAL' : effectiveStatus,
       bufferMinutes: isDown ? 0 : (overriddenBuffer ?? 0),
       actorId: activeCrewId,
+      coalesceOutboxDraft: true,
     })
     setLastSavedBytes(PACKET_BYTE_LENGTH)
   }
@@ -118,6 +121,21 @@ export function ReportSheet({ node, onBack, onOpenOutbox }: ReportSheetProps) {
         </div>
       </div>
 
+      {reconciled?.dispute && (
+        <div
+          role="status"
+          data-component="ReportConflictStrip"
+          data-state="conflict"
+          className="flex items-center gap-2.5 border border-text bg-card px-3 py-2"
+        >
+          <span aria-hidden="true" className="brk-stripes block size-3.5 flex-none" />
+          <span className="brk-tag text-[11px] leading-4 text-text">
+            Konflikt CRDT · {reconciled.dispute.pessimisticBufferMinutes} |{' '}
+            {reconciled.dispute.optimisticBufferMinutes}m ({reconciled.dispute.competingEvents.length} rap.)
+          </span>
+        </div>
+      )}
+
       <div className="flex flex-col gap-2">
         <span className="brk-tag text-[12px] leading-4 text-text-3">Stan obiektu</span>
 
@@ -154,14 +172,23 @@ export function ReportSheet({ node, onBack, onOpenOutbox }: ReportSheetProps) {
           data-component="BufferPresetGroup"
           data-state={isBackup ? 'selected' : 'default'}
           className={cx(
-            'flex h-16 items-center justify-between gap-2 pr-2.5 pl-4',
+            'flex h-16 items-center justify-between gap-2 pr-2.5 pl-2',
             isBackup ? 'border-2 border-alert bg-alert-tint' : 'border border-line-2 bg-transparent',
           )}
         >
-          <span className="brk-tag flex items-center gap-3 text-[15px] font-medium whitespace-nowrap text-text">
+          <button
+            type="button"
+            aria-pressed={isBackup}
+            data-component="BackupStatusButton"
+            data-state={isBackup ? 'selected' : 'default'}
+            onClick={() => {
+              void handleStatus('BACKUP', overriddenBuffer ?? 30)
+            }}
+            className="brk-tag flex h-12 min-w-0 flex-1 cursor-pointer items-center gap-3 border-0 bg-transparent px-2 text-left text-[15px] font-medium whitespace-nowrap text-text"
+          >
             <Shape kind={optionShapeKind} state="buffer" size={22} className="size-4.5" />
             Na zapasie
-          </span>
+          </button>
           <span className="flex gap-1">
             {BUFFER_PRESETS_MINUTES.map((mins) => {
               const selected = isBackup && overriddenBuffer === mins

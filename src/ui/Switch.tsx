@@ -47,7 +47,7 @@ export function Switch({
       data-state={state ?? (disabled ? 'disabled' : 'default')}
       data-variant={variant}
       className={cx(
-        'brk-switch brk-brackets w-full disabled:cursor-not-allowed disabled:opacity-40',
+        'brk-switch brk-brackets w-full disabled:cursor-not-allowed',
         VARIANT[variant],
         large && 'h-16 justify-center text-[15px]',
         className,
@@ -61,7 +61,7 @@ export function Switch({
         <span
           className={cx(
             'whitespace-nowrap text-[11px] font-normal normal-case leading-3.5 tracking-normal',
-            variant === 'commit' ? 'text-(--brk-rescue-ink)' : 'text-text-2',
+            disabled ? 'text-(--brk-disabled-fg)' : variant === 'commit' ? 'text-(--brk-rescue-ink)' : 'text-text-2',
           )}
         >
           {meta}
