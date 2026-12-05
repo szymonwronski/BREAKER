@@ -21,7 +21,7 @@
 | **Offline Vector Map** | **`d3-geo`** + **React SVG** + bundled `warsaw.geojson` (~200 KB) | Zero external map tile servers, zero WebGL context issues, 60 FPS animated directional cascade arcs (`stroke-dashoffset`), 100% offline inside the bundle. |
 | **Local-First Database** | **`Dexie.js`** (`dexie` + `dexie-react-hooks`) | Structured `IndexedDB` wrapper with reactive `useLiveQuery`. Persists the append-only CRDT event log, unsynced outbox, topology overrides, and dispatches across restarts. |
 | **Cascade Engine & Solver** | **Pure TypeScript** (zero runtime dependencies) | Deterministic `AND`/`OR` gate failure propagation with lag-time buffers, Comms Blackout Horizon forecasting, and `<20 ms` `BREAK CASCADE` cut-set intervention optimizer. |
-| **Unit Testing** | **Vitest** (run via `bun run test`) | Reuses `vite.config.ts` (aliases, env). Note: `bun test` invokes Bun's own runner, not Vitest — always use `bun run test`. Fast deterministic verification of cascade math, `AND`/`OR` edge cases, binary encode/decode roundtrips, and pessimistic CRDT conflict resolution. |
+| **Unit Testing** | **`bun test`** (Bun's built-in runner) + `@happy-dom/global-registrator` + `@testing-library/react` for `.tsx` | Zero extra runner; test files typecheck via `tsconfig.test.json` (`"types": ["bun"]`) so Bun globals never leak into DOM-typed `src/`. UI tests call `GlobalRegistrator.register()` then `await import(...)` React/RTL at module top level. Fast deterministic verification of cascade math, `AND`/`OR` edge cases, binary encode/decode roundtrips, and pessimistic CRDT conflict resolution. |
 | **Binary Wire Protocol** | Native **`DataView` / `Uint8Array`** | Zero-dependency binary serialization packing each field report / resource request / dispatch into **~28 bytes** (10 events < 300 bytes). |
 | **On-Premise Sync Relay** | **Bun** + built-in **`Bun.serve({ websocket })`** | Lightweight ~100-line on-premise HQ relay running directly on the crisis center server/laptop (LAN, hotspot, or intermittent 2G/LTE). Native WebSocket server with pub/sub topics — no `ws` dependency. Can also serve the built `dist/` so HQ is a single process. |
 | **Relay Persistence** | Built-in **`bun:sqlite`** (WAL mode) or append-only **`events.jsonl`** | Single `events` append-only log with **zero native C++ compilation (`node-gyp`)** and zero Docker/cloud setup. Optional drop-in adapter for PostgreSQL (`Bun.sql`) in municipal server deployments. |
@@ -66,7 +66,7 @@ breaker/
 │   ├── types.ts                # Shared strict TS contract (locked in Hour 1)
 │   ├── data/
 │   │   └── warsawGraph.ts      # ~22 real Warsaw anchor nodes (OSM/UKE) + zonal dependency edges
-│   ├── engine/                 # [Engineer 1] Pure TS cascade simulator + BREAK CASCADE solver + Vitest
+│   ├── engine/                 # [Engineer 1] Pure TS cascade simulator + BREAK CASCADE solver + bun test
 │   │   ├── cascade.ts          # AND/OR gate propagation + lag-time buffers + Comms Blackout Horizon
 │   │   ├── solver.ts           # Optimal cut-set intervention search (<20 ms)
 │   │   └── engine.test.ts      # Deterministic unit tests
@@ -129,7 +129,8 @@ cd breaker
 bun add react-router-dom zustand dexie dexie-react-hooks d3-geo lucide-react qrcode jsqr
 
 # 3. Install dev & PWA dependencies
-bun add -d tailwindcss @tailwindcss/vite vite-plugin-pwa vitest @types/bun @types/d3-geo @types/qrcode
+bun add -d tailwindcss @tailwindcss/vite vite-plugin-pwa @types/bun @types/d3-geo @types/qrcode \
+  @happy-dom/global-registrator @testing-library/react @testing-library/dom
 ```
 
 Suggested `package.json` scripts:
@@ -139,13 +140,14 @@ Suggested `package.json` scripts:
   "dev": "vite",
   "build": "tsc -b && vite build",
   "preview": "vite preview",
-  "test": "vitest",
+  "typecheck": "tsc -b",
+  "test": "bun test",
   "relay": "bun --watch server/relay.ts"
 }
 ```
 
 ### PWA Offline Verification Checklist (Before Pre-Eliminations)
-- [ ] `vite-plugin-pwa` includes `globPatterns: ['**/*.{js,css,html,ico,png,svg,json,geojson}']`.
+- [ ] `vite-plugin-pwa` includes `globPatterns: ['**/*.{js,css,html,ico,png,svg,json,geojson,woff2}']`.
 - [ ] `navigateFallback: 'index.html'` is set so `F5` on `/hq` and `/field` resolves offline.
 - [ ] Build and serve production bundle over HTTPS (`bun run build && bun run preview`).
 - [ ] Open `/hq` and `/field` once, disconnect Wi-Fi completely, press `F5` on both routes → **0 failed requests in DevTools Network tab**.
