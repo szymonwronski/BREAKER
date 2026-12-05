@@ -1,8 +1,8 @@
 # BREAKER — Concurrent AI-Agent Task Breakdown (`docs/TASKS.md`)
 
 > **Workflow Strategy:**  
-> * **Humans + Claude Design** own the **Design System & Visual Screen Layouts** so the UI looks bespoke and zero-slop. Tokens: `src/index.css`; full original spec (silhouettes, type scale, blueprints): `git show 053a0ed^:docs/DESIGN.md` (file removed deliberately).  
-> * **AI Coding Agents** execute the **15 modular tasks below** across 3 parallel waves plus a single stabilization gate (`T15`) between Wave 1 and Wave 2, exposing clean headless TypeScript engines + a single `useBreakerSync()` hook that plugs straight into your Claude Design screens with zero friction!
+> * **Humans + Claude Design** own the **Design System & Visual Screen Layouts** (`design/README.md`, `design/tokens.css`, `design/hq/*`, `design/field/*`) so the UI looks bespoke and zero-slop. Runtime tokens live in `src/styles/brk-tokens.css` and primitives in `src/ui/`.
+> * **AI Coding Agents** execute the modular tasks below across 3 waves (`T01`–`T16`, with `T15` stabilization folded into Wave 3), exposing clean headless TypeScript engines + a single `useBreakerSync()` hook that plugs straight into the UI screens with zero friction!
 > * **Git & Testing Protocol for Every Task:** Each agent **MUST**:
 >   1. Work on its dedicated branch (`feat/TXX-<slug>` — use `git worktree add ../breaker-TXX -b feat/TXX-<slug>` if running multiple agents on one machine), never committing directly to `main`.
 >   2. Write real automated tests in its owned `*.test.ts(x)` file covering happy paths, edge cases, and `docs/SPEC.md` acceptance criteria.
@@ -22,19 +22,22 @@ WAVE 1 (100% Parallel — Zero Cross-Dependencies, Read Only `contracts/`):
   ├── [T06] On-Premise Bun WebSocket + `bun:sqlite` Delta Relay (`server/relay.ts`)
   └── [T07] Offline Warsaw Simplified Vector Basemap (`public/warsaw.geojson`) + Projection
 
-GATE 1.5 (Sequential — Starts After ALL Wave 1 Branches Merge, Blocks Wave 2):
-  └── [T15] Post-Wave-1 Stabilization: Fix Every Open Issue in `NOTES.md`
+GATE 1.5 (Completed / Remaining handoffs folded into Wave 3):
+  └── [T15] Post-Wave-1 Stabilization (fixed core issues; remaining items completed in T10a/T10b/T11/T12a/T12b/T13/T14)
 
-WAVE 2 (Parallel Integration — Combines Wave 1 Modules Behind Clean Hooks):
+WAVE 2 + WAVE 3 FOUNDATION (Step 0 Gate):
+  ├── [T16] UI Foundation (`src/ui/*` primitives, `@fontsource/*` offline fonts, `src/styles/brk-tokens.css`, `<BrkSprites/>`)
+  ├── [T10a] Frozen `BreakerSync` Hook Contract, In-Memory Engine, `?step=0..9` Scenarios & `useUiStore()`
   ├── [T08] Multi-Transport Sync Manager (`WebSocket` + `BroadcastChannel` + Offline Sim)
-  ├── [T09] Air-Gap Codec UI Helpers (Static `qrcode` Generator + `jsqr` Webcam + VHF Code)
-  └── [T10] Unified `useBreakerSync()` + `useUiStore()` Headless React Hooks
+  └── [T09] Air-Gap Codec UI Helpers (Static `qrcode` Generator + `jsqr` Webcam + VHF Code)
 
-WAVE 3 (Parallel Screen Wiring & Demo Hardening — Plugs Into Claude Design UI):
-  ├── [T11] `/hq` Warsaw SVG Map Layer (Geometric Silhouettes + Pulsing/Cyan Arcs)
-  ├── [T12] `/hq` Cockpit Wiring (Telemetry Strip, Scrubber 60x, Triage Rail, Conflict Drawer)
-  ├── [T13] `/field` OLED Mobile Terminal Wiring + Stage Chaos Simulator Presets
-  └── [T14] Production Offline PWA Audit (`F5` Wi-Fi Off) + 3-Min Demo Smoke Test
+WAVE 3 (Parallel Provider & Screen Wiring — Plugs Into `src/ui/` & `useBreakerSync()`):
+  ├── [T10b] Real Dexie + Multi-Transport `BreakerSync` Provider (`breaker-hq` / `breaker-field` isolation)
+  ├── [T11] `/hq` Warsaw SVG Map Layer (`WarsawMap`, `NodeMarker`, `src/hq/map/*`, ODbL attribution)
+  ├── [T12a] `/hq` Cockpit Shell (`HQPage`, `TelemetryBar`, `FutureScrubber`, `TriageRail`, `NodeInspector`)
+  ├── [T12b] `/hq` Overlays (`ConflictDrawer`, `InterventionPlan`, `AirGapIngestModal`, `TopologyImportModal`)
+  ├── [T13] `/field` OLED Mobile Terminal (`FieldPage`, `ReportSheet`, `MissionBanner`, `QrOutboxModal`, `ChaosToolbar`)
+  └── [T14] Shell Swap, End-to-End `demoFlow.test.ts`, Offline PWA Audit (`F5` Wi-Fi Off), `README.md` & Docs Alignment
 ```
 
 ---
@@ -166,7 +169,28 @@ WAVE 3 (Parallel Screen Wiring & Demo Hardening — Plugs Into Claude Design UI)
 
 ---
 
-### `T10` — Unified Headless `useBreakerSync()` & `useUiStore()` Hooks (Claude Design Seam!)
+### `T16` (`S0-A`) — UI Foundation, Offline Fonts & Primitive Library
+* **Wave:** 3 Gate (`S0-A`) | **Branch:** `feat/T16-ui-foundation` *(merged)*
+* **Files Owned:** `src/index.css`, `src/styles/brk-tokens.css`, `src/ui/**`, `src/App.tsx` (`/lab` dev route), `package.json` + `bun.lock` (`@fontsource/{doto,geist,geist-mono}`), `src/ui/__tests__/primitives.test.tsx`
+* **Task:** Bundle local `@fontsource` weights (Doto 700/900, Geist 400/500/600, Geist Mono 400/500), copy exact `design/tokens.css` values into `src/styles/brk-tokens.css` without Google Fonts imports, inline `<BrkSprites/>` symbols/patterns, and build props-only `src/ui/` primitives (`Switch`, `Brackets`, `Tag`, `Countdown`, `Runway`, `HospitalDualRing`, `StatusBadge`, `Panel`, `Card`, `ModalShell`, `Kbd`, `Shape`, `PixelIcon`).
+
+---
+
+### `T10a` (`S0-B`) — Frozen `BreakerSync` Hook Contract & In-Memory Engine
+* **Wave:** 3 Gate (`S0-B`) | **Branch:** `feat/T10a-hook-contract` *(merged)*
+* **Files Owned:** `src/sync/breakerSync.types.ts`, `src/sync/breakerCore.ts`, `src/sync/BreakerSyncProvider.tsx`, `src/sync/useBreakerSync.ts`, `src/sync/createBreakerSync.ts`, `src/sync/memoryBreakerSync.ts`, `src/sync/demoScenario.ts`, `src/store/useUiStore.ts`, `src/sync/__tests__/memorySync.test.ts`, `src/main.tsx`
+* **Task:** Freeze the UI-to-logic seam (`BreakerSync`, `BreakerSyncActions`, `useUiStore`), implement `deriveBreakerState` (reconciler with `DEFAULT_EMERGENCY_ASSETS`, dispatched placements calming cascade, `catalogBaselineResult` drift, `previewResult`), and expose `?step=0..9` scenarios.
+
+---
+
+### `T10b` (`B`) — Real Dexie + Multi-Transport `BreakerSync` Provider
+* **Wave:** 3 | **Branch:** `feat/T10b-real-provider` *(merged)*
+* **Files Owned:** `src/sync/dexieBreakerSync.ts`, `src/sync/createBreakerSync.ts`, `src/sync/__tests__/hooks.test.ts`
+* **Task:** Implement `BreakerSync` over per-route Dexie databases (`breaker-hq` / `breaker-field`, `NOTES.md` §6.1), T08 transports, and T09 QR/radio helpers; swap `createBreakerSync.ts` default to Dexie while retaining `?mem=1` and `?step=0..9` in-memory modes.
+
+---
+
+### `T10` — Unified Headless `useBreakerSync()` & `useUiStore()` Hooks *(Split into `T10a` + `T10b` above)*
 * **Wave:** 2 *(depends on `T02`, `T03`, `T04`, `T08`, `T09`, `T15`)* | **Branch:** `feat/T10-headless-hooks` | **Owner:** Agent 2 + Agent 3
 * **Files Owned:** `src/sync/useBreakerSync.ts` (Agent 2), `src/store/useUiStore.ts` (Agent 3), `src/sync/__tests__/hooks.test.ts` (Agent 2)
 * **Task:** Expose a clean, strongly-typed React hook API so Claude Design UI components require **zero** inline business logic:
@@ -197,7 +221,11 @@ WAVE 3 (Parallel Screen Wiring & Demo Hardening — Plugs Into Claude Design UI)
 
 ---
 
-### `T12` — `/hq` Cockpit Panels (`TelemetryBar`, `FutureScrubber`, `TriageRail`, `ConflictDrawer`, `AirGapIngestModal`)
+### `T12a` (`D1`) & `T12b` (`D2`) — `/hq` Cockpit Shell & Overlays *(Split from `T12`)*
+* **`T12a` (Shell — `feat/T12a-hq-shell`, merged):** `src/hq/HQPage.tsx`, `src/hq/TelemetryBar.tsx`, `src/hq/FutureScrubber.tsx`, `src/hq/TriageRail.tsx`, `src/hq/NodeInspector.tsx`, `src/hq/__tests__/HQPage.test.tsx`.
+* **`T12b` (Overlays — `feat/T12b-hq-overlays`, merged):** `src/hq/ConflictDrawer.tsx`, `src/hq/InterventionPlan.tsx`, `src/hq/AirGapIngestModal.tsx`, `src/hq/TopologyImportModal.tsx`, `src/hq/overlayCopy.ts`, `src/hq/__tests__/{conflictAndPlan,ingestModal,topologyImport}.test.tsx`.
+
+### `T12` — `/hq` Cockpit Panels (`TelemetryBar`, `FutureScrubber`, `TriageRail`, `ConflictDrawer`, `AirGapIngestModal`) *(Split into `T12a` + `T12b` above)*
 * **Wave:** 3 *(depends on `T10`, `T11` + Claude Design components)* | **Branch:** `feat/T12-hq-cockpit-panels` | **Owner:** Agent 3 (HQ Cockpit)
 * **Files Owned:** `src/hq/HQPage.tsx`, `src/hq/TelemetryBar.tsx`, `src/hq/FutureScrubber.tsx`, `src/hq/TriageRail.tsx`, `src/hq/ConflictDrawer.tsx`, `src/hq/AirGapIngestModal.tsx`, `src/hq/__tests__/HQPage.test.tsx`
 * **Task:** Wire your Claude Design `/hq` layouts to `useBreakerSync()` and `useUiStore()`:

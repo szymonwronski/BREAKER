@@ -32,7 +32,7 @@ Before writing a single line of code, read in this exact order:
      * Use clear conventional commit messages prefixed with your task ID: `feat(T02): implement AND/OR lag-time cascade simulator`.
      * Never run `git push --force`, `git reset --hard`, or modify `contracts/` without explicit coordinator approval.
 6. **Clean Headless-to-UI Seam (Claude Design Integration):**
-   * Humans are designing the visual components for `/hq` and `/field` using **Claude Design**. `docs/DESIGN.md` was removed deliberately (`053a0ed`): design tokens live in `src/index.css` (Tailwind `@theme` utilities + the original `--bg-canvas`-style variables); silhouettes, type scale and screen blueprints are in `git show 053a0ed^:docs/DESIGN.md`.
+   * The visual system is locked in `design/README.md` and `design/tokens.css`; runtime tokens live in `src/styles/brk-tokens.css` (imported by `src/index.css` alongside local `@fontsource/*` weights) and props-only primitives live in `src/ui/`.
    * Keep **100% of business logic, IndexedDB queries, CRDT conflict math, cascade simulation, and WebSocket/QR/Radio sync** cleanly encapsulated behind pure functions (`src/engine/*`, `src/sync/*`) and a single headless hook `useBreakerSync()` (`src/sync/useBreakerSync.ts`) so visual components stay thin, declarative, and effortless to restyle!
 7. **Mandatory Algorithmic Invariants (Proven in `scripts/spike.ts`):**
    * **Pruned Solver:** `src/engine/solver.ts` MUST filter candidate nodes to `canReceiveAsset && failsAtMinute !== null && failsAtMinute <= horizonMinutes` (`0.35 ms` on Warsaw, `5.68 ms` on 132 nodes). NEVER place a `MOBILE_GENERATOR` on a `SUBSTATION_GPZ` (`canReceiveMobileGenerator === false`).
