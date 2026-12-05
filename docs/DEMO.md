@@ -15,7 +15,7 @@
 
 ## Verbal Stage Hook (0:45 Intro Before Touching the Mouse — Disarms Skeptics Immediately)
 
-> *"Every city and county in Poland has an 800-page PDF crisis binder—written minute-by-minute for **one textbook failure assuming 100% catalog batteries**. As the 2024 Kłodzko floods proved, **static PDF plans die in the first 5 minutes of a real crisis**: when multiple nodes fail at once, aged batteries die in frost in 0 minutes instead of 60, and Power, Water, Telcos, and Hospitals sit in separate silos with dead networks. Status maps show the past; paper binders show a textbook fantasy; **BREAKER recalculates live survival reality across silos offline.**"*
+> *"Every city and county in Poland has a statutory Plan Zarządzania Kryzysowego built around a **Siatka Bezpieczeństwa**—a static PDF matrix of 'who is in charge and whom to call,' where power, water, and telecoms sit in separate rows. As **NIK audits on 'water blackouts' and the September 2024 Kłodzko floods** proved, there is **no live engine calculating cross-sector countdowns** when multiple nodes fail, aged batteries die in 0 minutes instead of catalog specs, and private power, water, telco, and hospital silos lose connectivity. Status maps show the past; paper binders list phone numbers; **BREAKER computes the next 4 hours of survival live and offline.**"*
 
 ---
 

@@ -2,7 +2,7 @@
 
 > **BEST Hacking League 2026 (`[BHL][SW]`) — *Cyfrowa Tarcza: Systemy Odporne na Kryzys***
 
-Every municipality has an 800-page static PDF crisis plan written for **one textbook fault at 100% catalog buffers**, and traditional status maps only show what already broke. Static binders collapse in the first 5 minutes of a real disaster (as proven in the 2024 Kłodzko/Nysa floods) when **multiple faults hit simultaneously**, aged batteries die in frost faster than paper specs, and Power, Water, Private Telcos, and Hospitals operate in disconnected SCADA silos without internet.
+Every municipality and county in Poland has a static PDF *Plan Zarządzania Kryzysowego* built around a legal **Safety Matrix (*Siatka Bezpieczeństwa*)**—a table of *"who is in charge and whom to call"* where power outages, water failures, and telecom blackouts live in **separate rows**, alongside static equipment lists. As **Supreme Audit Office (NIK) audits on "water blackouts" and the September 2024 Kłodzko/Nysa floods** proved, these static binders contain **no live cross-sector time model** and collapse when simultaneous faults, frost-degraded batteries, and disconnected operator silos collide without internet.
 
 **BREAKER** turns static crisis plans into a **live, offline-first cross-silo recalculation engine**—simulating the next **4 hours** of cascading dominoes as real field deviations arrive (`28 B` packets) and computing in **`<1 ms`** where to deploy finite mobile generators before hospital water runs dry and cellular towers go dark.
 

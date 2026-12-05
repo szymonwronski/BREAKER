@@ -1,6 +1,6 @@
 # BREAKER — Product Definition (`docs/PRODUCT.md`)
 
-> **One-Line Pitch:** Every city has a static PDF crisis plan written for *one textbook failure*—and status maps only show what already broke. **BREAKER** dynamically recalculates the next 4 hours of cross-silo infrastructure dominoes offline when real-world buffer failures shatter the paper plan, computing in `<1 ms` where to deploy 2 mobile generators before hospital dialysis loses water and cellular towers go dark.
+> **One-Line Pitch:** Municipal crisis plans (*Siatka Bezpieczeństwa*) are static *"who calls whom"* competency matrices, and status maps only show what already broke. **BREAKER** adds the missing **live, offline-first cross-silo time engine**—recalculating the next 4 hours of infrastructure dominoes as real field deviations arrive (`28 B` packets) and computing in `<1 ms` where to deploy 2 mobile generators before hospital dialysis loses water and cellular towers go dark.
 
 ---
 
@@ -10,11 +10,11 @@ BREAKER is deployed **on-premise across Poland's ~380 county and municipal crisi
 * **Outside crises (peacetime 24/7 duty):** Used for multi-agency tabletop exercises, winter stress-testing (*"What if 2 substations + 1 booster pump fail simultaneously at 40% fuel?"*), and routine outage coordination. Devices auto-sync static topology updates over station Wi-Fi—no manual daily refreshing required.
 * **During crises (blackout / storm / flood / cyberattack):** Runs **100% local-first** in the browser (`PWA + IndexedDB`). Classified utility schematics stay strictly on authorized HQ machines; only **28-byte numeric event deltas** cross intermittent 2G/LTE, local HQ Wi-Fi, static QR codes, or 19-char VHF voice-radio codes.
 
-### Why Static "Minute-by-Minute" Municipal Plans Collapse in Real Crises
-1. **Combinatorial & Degraded-Buffer Drift (`Paper Plan vs Field Reality`):**  
-   Paper binders (*Plany Zarządzania Kryzysowego*) pre-calculate **one textbook fault assuming 100% catalog buffers**. In a real storm, 3 nodes fail at once, a 5-year-old pump UPS dies in frost at **`0 min` instead of catalog `18–60 min`**, hospital fuel sits at `35%`, and fallen trees double generator ETA. Within 5 minutes, static lookup tables diverge from reality by hours.
-2. **Cross-Operator SCADA Silos (Even in Rich Capitals Like Warsaw):**  
-   Power (`Stoen / E.ON` private grid), water (`MPWiK` municipal utility), LTE towers (`Orange / Play / Plus / T-Mobile` private telcos), and hospitals (`Ministry / Marshal / City` owners) **do not share a unified live SCADA**. Each operator sees only its own silo; when telecoms degrade, nobody sees how an early failure in Silo A + a delay in Silo B kills patients in Silo C.
+### Why Statutory Crisis Plans (*Plany Zarządzania Kryzysowego*) Fail Under Compound Blackouts
+1. **Competency Matrices, Not Dynamic Time Calculators (*Siatka Bezpieczeństwa* & NIK Audits):**  
+   Under Poland's *2007 Crisis Management Act*, municipal and county plans (*MPZK / PPZK*) consist of a **Safety Matrix (*Siatka Bezpieczeństwa*)**—assigning lead/supporting institutions per hazard type in **separate rows** (power outage vs. water failure vs. telecom outage)—plus static phonebooks and asset inventories. **Supreme Audit Office (NIK) audits** on municipal *"water blackouts"* and the **September 2024 floods** explicitly found that local governments lacked cross-sector power-to-water failure analysis, suffered from outdated static binders, and had no live view when real buffers (aged/cold UPS dying at `0m` instead of catalog `18–60m`) diverged from nominal specs.
+2. **Cross-Operator SCADA Silos (Even in Warsaw's 24/7 MSK/SCB):**  
+   Power (`Stoen Operator / PGE`), water (`MPWiK`), heating (`Veolia`), LTE towers (`4 private telcos`), and hospitals (`City / Marshal / Ministry` owners) each run internal dispatch systems, **not a shared cross-sector cascade clock**—coordination happens by phone/TETRA radio, which breaks down under multi-point overload.
 3. **380 Polish Counties (`PCZK` — The Sept 2024 Kłodzko / Stronie Śląskie Lesson):**  
    We use Warsaw on our demo map so Politechnika Warszawska judges immediately recognize the geography—but the acute beachhead is **370+ county-level `PCZK` centers** that have zero enterprise GIS/SCADA, coordinating OSP fire brigades and waterworks off static Word/PDF binders that go blind the moment power and LTE drop.
 
