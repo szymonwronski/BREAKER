@@ -199,14 +199,105 @@ describe('step 7 · hq-3 intervention plan preview', () => {
     expect(kpi.textContent).toContain('Redukcja')
   })
 
-  test('leaving the plan card drops the preview back to the forecast', () => {
+  test('leaving the plan card or closing the plan drops the preview back to the forecast', () => {
     const root = renderStep(7)
-    rtl.act(() => useUiStore.getState().setIsHoveringIntervention(false))
+    rtl.act(() => {
+      useUiStore.getState().setIsPlanOpen(false)
+      useUiStore.getState().setIsHoveringIntervention(false)
+    })
     // The dispute was resolved at step 7, so the plain forecast is the cascade.
     expect(map(root).dataset.state).toBe('cascade')
     expect(root.querySelector('[data-component="ReductionKpi"]')).toBeNull()
     expect(q(root, '[data-component="TargetBrackets"]')).toHaveLength(0)
     expect(q(root, '[data-component="DependencyEdge"][data-state="rescue"]')).toHaveLength(0)
+  })
+
+  test('pure hover preview activates counterfactual without opening the plan panel', () => {
+    const root = renderStep(2)
+    expect(map(root).dataset.state).toBe('cascade')
+    rtl.act(() => useUiStore.getState().setIsHoveringIntervention(true))
+    expect(map(root).dataset.state).toBe('preview')
+    expect(root.querySelector('[data-component="ReductionKpi"]')).toBeTruthy()
+    rtl.act(() => useUiStore.getState().setIsHoveringIntervention(false))
+    expect(map(root).dataset.state).toBe('cascade')
+  })
+})
+
+describe('interactive pan/zoom, HUD, zone framing, tooltips and canvas deselect', () => {
+  test('zoom controls zoom in, zoom out, clamp and reset via FIT', () => {
+    const root = renderStep(0)
+    const readout = () => root.querySelector('[data-component="MapZoomReadout"]')?.textContent
+    expect(readout()).toBe('100%')
+
+    rtl.fireEvent.click(root.querySelector('[data-component="MapZoomIn"]')!)
+    expect(readout()).toBe('125%')
+
+    rtl.fireEvent.click(root.querySelector('[data-component="MapZoomOut"]')!)
+    expect(readout()).toBe('100%')
+
+    // Clicking FIT restores the baseline zoom.
+    rtl.fireEvent.click(root.querySelector('[data-component="MapZoomIn"]')!)
+    rtl.fireEvent.click(root.querySelector('[data-component="MapZoomIn"]')!)
+    expect(Number(readout()?.replace('%', ''))).toBeGreaterThan(130)
+    rtl.fireEvent.click(root.querySelector('[data-component="MapZoomFit"]')!)
+    expect(readout()).toBe('100%')
+  })
+
+  test('hovering any unlabeled node shows tactical tooltip and highlights connected edges', () => {
+    const root = renderStep(0)
+    const zeranBtn = rtl.within(marker(root, 'gpz-zeran')).getByRole('button')
+    expect(root.querySelector('[data-component="NodeHoverTooltip"]')).toBeNull()
+
+    rtl.fireEvent.mouseEnter(zeranBtn)
+    const tip = root.querySelector('[data-component="NodeHoverTooltip"]')!
+    expect(tip).toBeTruthy()
+    expect(tip.getAttribute('data-node-id')).toBe('gpz-zeran')
+    expect(tip.textContent).toContain('GPZ Żerań')
+    expect(tip.textContent).toContain('#009')
+    expect(tip.textContent).toContain('Kliknij: inspektor węzła')
+
+    // At least one connected edge from gpz-zeran is illuminated.
+    const highlighted = q(root, '[data-component="DependencyEdge"][data-highlighted="true"]')
+    const extra = q(root, '[data-component="HoverDependencyEdge"]')
+    expect(highlighted.length + extra.length).toBeGreaterThan(0)
+
+    rtl.fireEvent.mouseLeave(zeranBtn)
+    expect(root.querySelector('[data-component="NodeHoverTooltip"]')).toBeNull()
+  })
+
+  test('clicking empty map background deselects the active node, while pointer drag (>5px) pans without deselecting', () => {
+    const root = renderStep(0)
+    expect(useUiStore.getState().selectedNodeId).toBe('szpital-praski-dializy')
+
+    // Drag > 5px pans the MapTransformLayer and suppresses background deselect
+    const stage = map(root)
+    const layer = root.querySelector<HTMLElement>('[data-component="MapTransformLayer"]')!
+    const beforeTransform = layer.style.transform
+    rtl.fireEvent.pointerDown(stage, { pointerId: 1, button: 0, pointerType: 'mouse', clientX: 100, clientY: 100 })
+    rtl.fireEvent.pointerMove(stage, { pointerId: 1, clientX: 160, clientY: 140 })
+    rtl.fireEvent.pointerUp(stage, { pointerId: 1, clientX: 160, clientY: 140 })
+    expect(layer.style.transform).not.toBe(beforeTransform)
+    expect(layer.style.transform).toContain('translate3d(60px, 40px, 0)')
+
+    // Click immediately after drag is suppressed; after cooldown an empty click deselects
+    rtl.fireEvent.click(stage)
+    expect(useUiStore.getState().selectedNodeId).toBe('szpital-praski-dializy')
+
+    // Fresh empty click on a new mount deselects immediately
+    rtl.cleanup()
+    const freshRoot = renderStep(0)
+    expect(useUiStore.getState().selectedNodeId).toBe('szpital-praski-dializy')
+    rtl.fireEvent.click(map(freshRoot))
+    expect(useUiStore.getState().selectedNodeId).toBeNull()
+  })
+
+  test('zone filter frames the zone and gently dims out-of-zone nodes without hiding arcs', () => {
+    const root = renderStep(2)
+    rtl.act(() => useUiStore.getState().setSelectedZone('TARGOWEK'))
+    expect(marker(root, 'schron-osir-targowek').dataset.outOfZone).toBeUndefined()
+    expect(marker(root, 'gpz-praga-polnoc').dataset.outOfZone).toBe('')
+    // Cross-zone dependency arc into OSiR Targówek remains rendered.
+    expect(edge(root, 'gpz-praga-polnoc', 'schron-osir-targowek')).toBeTruthy()
   })
 })
 

@@ -135,7 +135,7 @@ describe('?step= scenarios on /hq (docs/DEMO.md numbers)', () => {
     expect([HOSPITAL, LTE, POZ, SP50, OSIR].map((id) => failsAt(v, id, 'previewResult'))).toEqual([null, null, 95, 120, 55])
     expect(v.previewResult.commsBlackoutHorizonMinute).toBeNull()
     expect(v.simulationResult.commsBlackoutHorizonMinute).toBe(82)
-    expect(useUiStore.getState().isHoveringIntervention).toBe(true)
+    expect(useUiStore.getState().isPlanOpen).toBe(true)
   })
 
   test.each([8, 9] as const)('step %i: dispatched, the blackout is gone and the margins survive', (step) => {

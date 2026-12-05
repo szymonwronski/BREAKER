@@ -38,7 +38,7 @@ function renderStep(step: number, ui: import('react').ReactNode) {
 }
 
 describe('ConflictDrawer (HQ · 2)', () => {
-  test('shows both leaves, the pessimistic one active, and the safety-first rule', () => {
+  test('shows both leaves, the pessimistic one active, 28x28 crew avatars, and the safety-first rule', () => {
     renderStep(6, <ConflictDrawer />)
     const inspector = root.querySelector('[data-component="ConflictInspector"]')!
     expect(inspector.getAttribute('data-state')).toBe('open')
@@ -47,6 +47,9 @@ describe('ConflictDrawer (HQ · 2)', () => {
     expect(inspector.textContent).toContain('Reguła: safety-first (wariant pesymistyczny)')
     expect(inspector.textContent).toContain('Pesymistyczny')
     expect(inspector.textContent).toContain('Optymistyczny')
+    const avatars = [...root.querySelectorAll<HTMLImageElement>('[data-component="CrewAvatar"]')]
+    expect(avatars.length).toBe(2)
+    expect(avatars.every((img) => img.width === 28 && img.height === 28 && Boolean(img.getAttribute('src')))).toBe(true)
   })
 
   test('the countdown block is the hospital the dispute moves: T+47m pessimistic, T+87m optimistic', () => {
@@ -114,11 +117,19 @@ describe('ConflictDrawer (HQ · 2)', () => {
 })
 
 describe('InterventionPlan (HQ · 3)', () => {
-  test('opening the plan turns the map preview on and closing turns it off', () => {
+  test('back button, close button, and Escape close isPlanOpen cleanly', () => {
     renderStep(7, <InterventionPlan />)
-    expect(useUiStore.getState().isHoveringIntervention).toBe(true)
-    rtl.cleanup()
-    expect(useUiStore.getState().isHoveringIntervention).toBe(false)
+    expect(useUiStore.getState().isPlanOpen).toBe(true)
+    rtl.fireEvent.click(root.querySelector('[data-component="PlanBackButton"]')!)
+    expect(useUiStore.getState().isPlanOpen).toBe(false)
+
+    rtl.act(() => useUiStore.getState().setIsPlanOpen(true))
+    rtl.fireEvent.click(root.querySelector('[data-component="PlanCloseButton"]')!)
+    expect(useUiStore.getState().isPlanOpen).toBe(false)
+
+    rtl.act(() => useUiStore.getState().setIsPlanOpen(true))
+    rtl.fireEvent.keyDown(window, { key: 'Escape' })
+    expect(useUiStore.getState().isPlanOpen).toBe(false)
   })
 
   test('lists one row per placement with ETA, limit and margin', () => {
@@ -130,7 +141,7 @@ describe('InterventionPlan (HQ · 3)', () => {
     expect(root.querySelector('[data-component="DispatchButton"]')?.textContent).toContain(`[ ${rows.length * 28} B ]`)
   })
 
-  test('dispatch changes the plan state and the button locks', async () => {
+  test('dispatch changes the plan state, locks dispatch button, and offers ReturnToMonitoringButton', async () => {
     const seen = renderStep(7, <InterventionPlan />)
     expect(root.querySelector('[data-component="InterventionPlan"]')?.getAttribute('data-state')).toBe('preview')
     expect(seen.current!.dispatchedPlacements.length).toBe(0)
@@ -141,10 +152,14 @@ describe('InterventionPlan (HQ · 3)', () => {
     expect(seen.current!.dispatchedPlacements.length).toBeGreaterThan(0)
     const button = root.querySelector('[data-component="DispatchButton"]') as HTMLButtonElement
     expect(button.disabled).toBe(true)
-    // The solver now recommends nothing, but the saved list and the solve time stay.
     const text = root.querySelector('[data-component="InterventionPlan"]')!.textContent!
     expect(text).toContain('Utrzymane')
     expect(text).toMatch(/\[ \d+\.\d\d ms \]/)
+
+    const returnBtn = root.querySelector('[data-component="ReturnToMonitoringButton"]')!
+    expect(returnBtn.textContent).toContain('WRÓĆ DO MONITORINGU')
+    rtl.fireEvent.click(returnBtn)
+    expect(useUiStore.getState().isPlanOpen).toBe(false)
   })
 })
 

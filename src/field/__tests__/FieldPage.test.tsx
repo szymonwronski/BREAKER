@@ -100,28 +100,45 @@ describe('FieldPage OLED terminal (field-0)', () => {
     expect(useUiStore.getState().selectedZone).toBe('TARGOWEK')
   })
 
-  test('CrewSwitcher switches activeCrewId between #101, #102 and #103', () => {
+  test('CrewSwitcher renders 24x24 avatar and switches activeCrewId across all 4 silos (#101..#104)', () => {
     const { container } = renderField({ step: 0 })
 
     const switcher = container.querySelector('[data-component="CrewSwitcher"]')!
     expect(switcher.getAttribute('data-state')).toBe('closed')
     expect(switcher.textContent).toContain('Brygada #102')
+    const topAvatar = switcher.querySelector<HTMLImageElement>('[data-component="CrewAvatar"]')!
+    expect(topAvatar).toBeTruthy()
+    expect(topAvatar.width).toBe(24)
+    expect(topAvatar.height).toBe(24)
 
     rtl.fireEvent.click(switcher)
     expect(switcher.getAttribute('data-state')).toBe('open')
     const options = container.querySelectorAll('[data-component="CrewOption"]')
-    expect(options).toHaveLength(3)
+    expect(options).toHaveLength(4)
     expect(options[1]?.getAttribute('data-state')).toBe('selected')
+    // Every crew option has a 48x48 pixelated avatar with zero fallback boxes
+    for (const opt of options) {
+      const img = opt.querySelector<HTMLImageElement>('[data-component="CrewAvatar"]')!
+      expect(img).toBeTruthy()
+      expect(img.width).toBe(48)
+      expect(img.height).toBe(48)
+      expect(Boolean(img.getAttribute('src'))).toBe(true)
+    }
 
-    rtl.fireEvent.click(options[0]!)
-    expect(useUiStore.getState().activeCrewId).toBe(101)
+    // Select Dyżurny SOR #104
+    rtl.fireEvent.click(options[3]!)
+    expect(useUiStore.getState().activeCrewId).toBe(104)
     expect(switcher.getAttribute('data-state')).toBe('closed')
-    expect(switcher.textContent).toContain('Brygada #101')
+    expect(switcher.textContent).toContain('Dyżurny SOR #104')
+
+    // HQ route link is present
+    const hqLink = container.querySelector<HTMLAnchorElement>('[data-component="HqRouteLink"]')!
+    expect(hqLink.getAttribute('href')).toBe('/hq')
   })
 })
 
-describe('ReportSheet 2-tap fault and resource queueing (field-1)', () => {
-  test('2-tap fault + generator request queues 28 B packets and produces BRK1-N002-G000-90D5', async () => {
+describe('ReportSheet 2-tap fault, coalescing, Na zapasie button and conflict strip (field-1)', () => {
+  test('2-tap fault + generator request coalesces uncommitted draft into 1 clean 28 B packet (BRK1-N002-G000-90D5)', async () => {
     const { container, store } = renderField({ step: 0, simulatedOffline: true })
 
     // Tap 1: open Pompownia Praga
@@ -133,8 +150,10 @@ describe('ReportSheet 2-tap fault and resource queueing (field-1)', () => {
 
     expect(container.querySelector('[data-component="ReportSheet"]')).toBeTruthy()
     expect(container.textContent).toContain('Węzeł #002')
+    // Top-bar QR button remains visible in report view
+    expect(container.querySelector('[data-component="OutboxQrButton"]')).toBeTruthy()
 
-    // Tap 2: Awaria 0m -> immediately queues 1 x 28 B
+    // Tap 2: Awaria 0m -> queues 1 x 28 B
     const downBtn = [...container.querySelectorAll('[data-component="StatusOption"]')].find((el) =>
       el.textContent?.includes('Awaria'),
     )
@@ -145,11 +164,12 @@ describe('ReportSheet 2-tap fault and resource queueing (field-1)', () => {
 
     expect(store.getSnapshot().outboxEventIds).toHaveLength(1)
     expect(container.querySelector('[data-component="OutboxStatus"]')?.textContent).toContain('Offline · 1 × 28 B')
+    expect(container.querySelector('[data-component="OutboxCountBadge"]')?.textContent).toBe('1')
     expect(container.querySelector('[data-component="StatusReadout"]')?.textContent).toContain(
       'Zapisano lokalnie (IndexedDB) · 28 B',
     )
 
-    // Tap resource tile: Agregat -> queues 2nd 28 B packet (RESOURCE_REQUEST MOBILE_GENERATOR)
+    // Tap resource tile: Agregat -> coalesces draft cleanly into 1 x 28 B packet (RESOURCE_REQUEST MOBILE_GENERATOR)
     const genTile = [...container.querySelectorAll('[data-component="ResourceTile"]')].find((el) =>
       el.textContent?.includes('Agregat'),
     )
@@ -158,17 +178,19 @@ describe('ReportSheet 2-tap fault and resource queueing (field-1)', () => {
       rtl.fireEvent.click(genTile!)
     })
 
-    expect(store.getSnapshot().outboxEventIds).toHaveLength(2)
+    expect(store.getSnapshot().outboxEventIds).toHaveLength(1)
     expect(genTile?.getAttribute('data-state')).toBe('selected')
-    expect(container.querySelector('[data-component="OutboxStatus"]')?.textContent).toContain('Offline · 2 × 28 B')
+    expect(container.querySelector('[data-component="OutboxStatus"]')?.textContent).toContain('Offline · 1 × 28 B')
 
-    // Open Outbox modal -> shows 2 pakiety (56 B), QR data URL and exact radio code BRK1-N002-G000-90D5
+    // Open Outbox modal -> shows 1 pakiet (28 B), QR data URL and exact radio code BRK1-N002-G000-90D5
     const outboxBtn = container.querySelector('[data-component="OpenOutboxButton"]')!
     rtl.fireEvent.click(outboxBtn)
 
     const modal = container.querySelector('[data-component="OutboxModal"]')!
     expect(modal.getAttribute('data-state')).toBe('queued')
-    expect(modal.textContent).toContain('Outbox offline // 2 pakiety (56 B)')
+    expect(modal.textContent).toContain('Outbox offline // 1 pakiet (28 B)')
+    // Single close button (redundant bottom close button removed)
+    expect(modal.querySelectorAll('[data-component="CloseButton"]')).toHaveLength(1)
 
     const qrImg = container.querySelector('[data-component="QrCode"] img')
     expect(qrImg?.getAttribute('src')).toStartWith('data:image/svg+xml;base64,')
@@ -177,6 +199,37 @@ describe('ReportSheet 2-tap fault and resource queueing (field-1)', () => {
     expect(keycaps.getAttribute('data-state')).toBe('ready')
     expect(keycaps.getAttribute('aria-label')).toBe('Kod radiowy BRK1-N002-G000-90D5')
     expect(keycaps.textContent).toBe('BRK1N002G00090D5')
+  })
+
+  test('clickable Na zapasie label selects BACKUP with 30m default and ReportConflictStrip shows on dispute', async () => {
+    const { container, store } = renderField({
+      path: '/field/node/pompownia-praga?step=0',
+      step: 0,
+      simulatedOffline: true,
+    })
+
+    const backupBtn = container.querySelector('[data-component="BackupStatusButton"]')!
+    await rtl.act(async () => {
+      rtl.fireEvent.click(backupBtn)
+    })
+    expect(backupBtn.getAttribute('data-state')).toBe('selected')
+    expect(store.getSnapshot().events.at(-1)?.status).toBe('BACKUP')
+    expect(store.getSnapshot().events.at(-1)?.bufferMinutes).toBe(30)
+
+    // Inject a parallel conflicting event to verify ReportConflictStrip
+    const { DEMO_EVENT_2A_PUMP_OPTIMISTIC, DEMO_EVENT_2B_PUMP_DEAD_CONFLICT } = await import(
+      '../../../contracts/index.ts'
+    )
+    await rtl.act(async () => {
+      await store.actions.ingestEvents(
+        [DEMO_EVENT_2A_PUMP_OPTIMISTIC, DEMO_EVENT_2B_PUMP_DEAD_CONFLICT],
+        'QR_AIRGAP',
+        { enqueueOutbox: false },
+      )
+    })
+    const strip = container.querySelector('[data-component="ReportConflictStrip"]')!
+    expect(strip).toBeTruthy()
+    expect(strip.textContent).toContain('Konflikt CRDT')
   })
 
   test('supports /field/node/:id direct route, buffer presets, and BackToListButton', async () => {
@@ -223,12 +276,49 @@ describe('QrOutboxModal (field-2)', () => {
     expect(store.getSnapshot().outboxEventIds).toHaveLength(0)
     expect(container.querySelector('[data-component="FacilityList"]')).toBeTruthy()
   })
+
+  test('hides MarkSyncedButton when outbox is empty and steps through multiple queued VHF radio codes', async () => {
+    const { container, store } = renderField({ step: 0, simulatedOffline: true, initialView: 'outbox' })
+    expect(container.querySelector('[data-component="MarkSyncedButton"]')).toBeNull()
+
+    // Queue 2 distinct nodes offline -> pager appears and steps Pakiet 1 / 2 -> 2 / 2
+    await rtl.act(async () => {
+      await store.actions.requestResource({
+        nodeId: 'pompownia-praga',
+        resource: 'MOBILE_GENERATOR',
+        status: 'DOWN',
+        bufferMinutes: 0,
+        actorId: 102,
+      })
+      await store.actions.reportNodeStatus({
+        nodeId: 'lte-praga-centralna',
+        status: 'BACKUP',
+        bufferMinutes: 45,
+        actorId: 102,
+      })
+    })
+
+    expect(container.querySelector('[data-component="MarkSyncedButton"]')).toBeTruthy()
+    expect(container.querySelector('[data-component="RadioPacketCounter"]')?.textContent).toBe('Pakiet 1 / 2')
+    const firstCode = container.querySelector('[data-component="RadioCodeKeycaps"]')?.getAttribute('aria-label')
+    expect(firstCode).toBe('Kod radiowy BRK1-N002-G000-90D5')
+
+    rtl.fireEvent.click(container.querySelector('[data-component="RadioPacketNext"]')!)
+    expect(container.querySelector('[data-component="RadioPacketCounter"]')?.textContent).toBe('Pakiet 2 / 2')
+    const secondCode = container.querySelector('[data-component="RadioCodeKeycaps"]')?.getAttribute('aria-label')
+    expect(secondCode).not.toBe(firstCode)
+    expect(secondCode).toContain('Kod radiowy BRK1-N005-')
+
+    rtl.fireEvent.click(container.querySelector('[data-component="RadioPacketPrev"]')!)
+    expect(container.querySelector('[data-component="RadioPacketCounter"]')?.textContent).toBe('Pakiet 1 / 2')
+  })
 })
 
 describe('MissionBanner and PinnedMissionStrip (field-3)', () => {
-  test('renders active mission at ?step=8 and confirms hookup with 28 B UP report', async () => {
+  test('renders active mission with BackToListButton and confirms hookup with toast + cleared mission strip', async () => {
     const { container, store } = renderField({ step: 8 })
 
+    expect(container.querySelector('[data-component="BackToListButton"]')).toBeTruthy()
     const card = container.querySelector('[data-component="MissionCard"]')!
     expect(card.getAttribute('data-state')).toBe('active')
     expect(card.textContent).toContain('Rozkaz dyspozycyjny // HQ')
@@ -254,11 +344,14 @@ describe('MissionBanner and PinnedMissionStrip (field-3)', () => {
     expect(hookupEvent.status).toBe('UP')
     expect(hookupEvent.bufferMinutes).toBe(360)
 
-    // Returns to facility list
+    // Returns to facility list with clear confirmation toast
     expect(container.querySelector('[data-component="FacilityList"]')).toBeTruthy()
+    const toast = container.querySelector('[data-component="HookupConfirmedBanner"]')!
+    expect(toast).toBeTruthy()
+    expect(toast.textContent).toContain('PODPIĘCIE POTWIERDZONE · 28 B')
   })
 
-  test('PinnedMissionStrip shows on facility list and opens MissionCard on click', () => {
+  test('PinnedMissionStrip shows on facility list, opens MissionCard, and BackToListButton returns to list', () => {
     const { container } = renderField({ step: 8, initialView: 'list' })
 
     const strip = container.querySelector('[data-component="PinnedMissionStrip"]')!
@@ -267,6 +360,34 @@ describe('MissionBanner and PinnedMissionStrip (field-3)', () => {
 
     rtl.fireEvent.click(container.querySelector('[data-component="OpenMissionButton"]')!)
     expect(container.querySelector('[data-component="MissionCard"]')).toBeTruthy()
+
+    rtl.fireEvent.click(container.querySelector('[data-component="BackToListButton"]')!)
+    expect(container.querySelector('[data-component="FacilityList"]')).toBeTruthy()
+  })
+
+  test('confirming hookup dismisses PinnedMissionStrip even offline or with a prior conflict', async () => {
+    const { DEMO_EVENT_2A_PUMP_OPTIMISTIC, DEMO_EVENT_2B_PUMP_DEAD_CONFLICT } = await import(
+      '../../../contracts/index.ts'
+    )
+    const { container, store } = renderField({ step: 8, simulatedOffline: true, initialView: 'mission' })
+    await rtl.act(async () => {
+      await store.actions.ingestEvents(
+        [DEMO_EVENT_2A_PUMP_OPTIMISTIC, DEMO_EVENT_2B_PUMP_DEAD_CONFLICT],
+        'QR_AIRGAP',
+        { enqueueOutbox: false },
+      )
+    })
+
+    await rtl.act(async () => {
+      rtl.fireEvent.click(container.querySelector('[data-component="ConfirmHookupButton"]')!)
+    })
+
+    expect(container.querySelector('[data-component="HookupConfirmedBanner"]')?.textContent).toContain(
+      'PODPIĘCIE POTWIERDZONE · 28 B',
+    )
+    // Primary mission (Agregat #1 -> Pompownia Praga) is cleared even though offline / conflicted
+    const strip = container.querySelector('[data-component="PinnedMissionStrip"]')
+    expect(strip?.textContent ?? '').not.toContain('Agregat #1 → Pompownia Praga')
   })
 })
 
@@ -309,11 +430,12 @@ describe('ChaosToolbar presets and hotkeys (stage-chaos-and-import)', () => {
     })
     expect(impl.store.getSnapshot().events).toHaveLength(3)
 
-    // 3. Blip 2G (2s) flushes outbox immediately
+    // 3. Blip 2G (2s) flushes outbox immediately and renders explicit status confirmation
     await rtl.act(async () => {
       rtl.fireEvent.click(container.querySelector('[data-component="ChaosTriggerBlip"]')!)
     })
     expect(impl.store.getSnapshot().outboxEventIds).toHaveLength(0)
+    expect(container.querySelector('[data-component="ChaosBlipStatus"]')).toBeTruthy()
 
     // 4. Tryb offline toggles simulatedOffline
     const offlineBtn = container.querySelector('[data-component="ChaosTriggerOffline"]')!
