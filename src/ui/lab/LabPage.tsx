@@ -264,7 +264,8 @@ export default function LabPage() {
           <Countdown minutes={65} size={22} />
           <Countdown minutes={113} size={14} />
           <Countdown minutes={14} tone="rescue" />
-          <Countdown minutes={null} tone="text-3" />
+          <Countdown minutes={0} />
+          <Countdown minutes={null} tone="rescue" />
           <StatusBadge state="nominal">W normie</StatusBadge>
           <StatusBadge state="buffer">Zapas · woda</StatusBadge>
           <StatusBadge state="down">Awaria 0m</StatusBadge>

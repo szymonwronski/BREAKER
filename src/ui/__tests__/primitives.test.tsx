@@ -224,16 +224,29 @@ describe('HospitalDualRing', () => {
 })
 
 describe('text and surface primitives', () => {
-  test('Countdown renders Doto T+Nm, a dash for never, and the requested size', () => {
+  test('Countdown renders Doto with the copy and line heights of the screens', () => {
     const { container } = rtl.render(<ui.Countdown minutes={18} size={22} />)
     const countdown = one(container, '[data-component="Countdown"]')
     expect(countdown.textContent).toBe('T+18m')
     expect(countdown.className).toContain('brk-countdown')
     expect(countdown.getAttribute('data-state')).toBe('alert')
     expect(countdown.style.fontSize).toBe('22px')
+    expect([null, 0, 0.4, 82].map(ui.formatCountdown)).toEqual(['6h+', 'T+0', 'T+0', 'T+82m'])
     const never = rtl.render(<ui.Countdown minutes={null} />)
-    expect(one(never.container, '[data-component="Countdown"]').textContent).toBe('—')
+    expect(one(never.container, '[data-component="Countdown"]').textContent).toBe('6h+')
     expect(one(never.container, '[data-component="Countdown"]').getAttribute('data-state')).toBe('none')
+    for (const [size, lineHeight] of [[14, '16px'], [22, '24px'], [32, '36px'], [44, '48px']] as const) {
+      const view = rtl.render(<ui.Countdown minutes={5} size={size} />)
+      expect(one(view.container, '[data-component="Countdown"]').style.lineHeight).toBe(lineHeight)
+      view.unmount()
+    }
+  })
+
+  test('Shape tone replaces the state colour instead of competing with it', () => {
+    const { container } = rtl.render(<ui.Shape kind="diamond" state="nominal" tone="text-2" />)
+    const classes = one(container, '[data-component="Shape"]').getAttribute('class')!.split(' ')
+    expect(classes).toContain('text-text-2')
+    expect(classes).not.toContain('text-text-3')
   })
 
   test('every primitive root has data-component and data-state, and takes a design name', () => {
@@ -318,6 +331,28 @@ describe('ModalShell', () => {
       expect(one(view.container, '[data-component="ModalClose"]').className.split(' ')).toContain(size)
       view.unmount()
     }
+  })
+
+  test('keeps Tab and Shift+Tab inside the dialog', () => {
+    const { container } = open()
+    const close = one(container, '[data-component="ModalClose"]')
+    const inside = all(container, 'button').find((b) => b.textContent === 'inside')!
+    inside.focus()
+    rtl.fireEvent.keyDown(inside, { key: 'Tab' })
+    expect(document.activeElement).toBe(close)
+    rtl.fireEvent.keyDown(close, { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(inside)
+  })
+
+  test('ignores an Escape that a child already handled', () => {
+    let closed = 0
+    const { container } = rtl.render(
+      <ui.ModalShell title="x" onClose={() => (closed += 1)}>
+        <input aria-label="Kod" onKeyDown={(event) => event.preventDefault()} />
+      </ui.ModalShell>,
+    )
+    rtl.fireEvent.keyDown(one(container, 'input'), { key: 'Escape' })
+    expect(closed).toBe(0)
   })
 
   test('closes on the button, the scrim and Escape, not on clicks inside', () => {

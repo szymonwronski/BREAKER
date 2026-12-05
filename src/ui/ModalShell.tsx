@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { BRACKET_TONE } from './brackets.ts'
 import { cx } from './cx.ts'
 import { PixelIcon } from './PixelIcon.tsx'
@@ -18,12 +18,33 @@ export interface ModalShellProps {
   /** `data-component` / `data-state` of the dialog, e.g. `AirGapIngestModal` / `scanning`. */
   component?: string
   state?: string
+  /** The body scrolls, so it clips: keep bracketed controls at least 5 px from its edges. */
   bodyClassName?: string
 }
 
+const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+/** Keeps Tab and Shift+Tab inside the dialog. */
+function trapTab(event: KeyboardEvent<HTMLElement>) {
+  if (event.key !== 'Tab') return
+  const items = [...event.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)]
+  const first = items[0]
+  const last = items.at(-1)
+  if (!first || !last) return
+  const active = document.activeElement
+  if (event.shiftKey && (active === first || active === event.currentTarget)) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && active === last) {
+    event.preventDefault()
+    first.focus()
+  }
+}
+
 /**
- * Scrim plus bracketed dialog. Mount it only while open; it closes on the button, the scrim and Escape.
- * Focus moves into the dialog (unless a child already took it) and returns to the opener on close.
+ * Scrim plus bracketed dialog. Mount it only while open; it closes on the button, the scrim and Escape
+ * (unless a child called `preventDefault` on it). Focus moves into the dialog (unless a child already took
+ * it), stays there, and returns to the opener on close.
  */
 export function ModalShell({
   title,
@@ -52,8 +73,8 @@ export function ModalShell({
   }, [opener])
 
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) onClose()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
@@ -71,6 +92,7 @@ export function ModalShell({
       <section
         ref={dialogRef}
         tabIndex={-1}
+        onKeyDown={trapTab}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
