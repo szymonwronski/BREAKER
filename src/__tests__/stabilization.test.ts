@@ -16,6 +16,7 @@ import {
   type OperationalStatus,
 } from '../../contracts/index.ts'
 import { simulateCascade } from '../engine/cascade.ts'
+import { MAX_SCRUBBER_MINUTE, PLAYBACK_MINUTES_PER_TICK, PLAYBACK_TICK_MS } from '../store/useUiStore.ts'
 import { computeOptimalIntervention, forecastFailMinutes } from '../engine/solver.ts'
 import { createFieldEvent, reconcileEventLog } from '../sync/crdt.ts'
 import { relayUrls, resolveTlsFromEnv } from '../../server/relay.ts'
@@ -194,6 +195,11 @@ describe('N1: docs/DEMO.md narration matches computed values', () => {
     expect(demo).toContain(`\`T+${failsAt(baseline, 'szpital-praski-dializy')}m\` — **Szpital Praski`)
     expect(demo).toContain(`\`T+${baseline.commsBlackoutHorizonMinute}m\` — **Węzeł LTE Praga-Centralna**`)
     expect(demo).toContain(`\`T+${failsAt(baseline, 'szpital-kopernika')}m\` even hits \`Szpital Dziecięcy Kopernika\``)
+  })
+
+  test('Act I PLAY 60× duration matches the store playback constants', () => {
+    const seconds = (MAX_SCRUBBER_MINUTE / PLAYBACK_MINUTES_PER_TICK) * PLAYBACK_TICK_MS / 1000
+    expect(demo).toContain(`runs \`T+0m → T+${MAX_SCRUBBER_MINUTE}m\` in ${seconds} seconds`)
   })
 
   test('Act II pessimistic hospital jump (plan-vs-reality drift badge)', () => {

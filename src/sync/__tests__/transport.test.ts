@@ -584,6 +584,22 @@ describe('BroadcastChannel edge cases', () => {
     expect(await eventCount(hqDb)).toBe(0)
     expect(field.getSnapshot().outboxEventCount).toBe(1)
   })
+
+  test('start -> stop -> start (React StrictMode remount) reopens the bus and syncs again', async () => {
+    const fieldDb = routeDb('field')
+    const hqDb = routeDb('hq')
+    const hq = manager({ db: hqDb, role: 'HQ' })
+    const field = manager({ db: fieldDb, role: 'FIELD' })
+    await hq.start()
+    hq.stop()
+    await hq.start()
+    await field.start()
+    await appendEvents([DEMO_EVENT_1_GPZ_DOWN], {}, fieldDb)
+    await field.flush()
+    await settle()
+    expect(await eventCount(hqDb)).toBe(1)
+    expect(field.getSnapshot().outboxEventCount).toBe(0)
+  })
 })
 
 /* ============================================================================
