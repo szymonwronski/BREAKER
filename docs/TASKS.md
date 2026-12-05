@@ -168,7 +168,7 @@ WAVE 3 (Parallel Screen Wiring & Demo Hardening — Plugs Into Claude Design UI)
 * **Wave:** 2 *(depends on `T02`, `T03`, `T04`, `T08`, `T09`, `T15`)* | **Branch:** `feat/T10-headless-hooks` | **Owner:** Agent 2 + Agent 3
 * **Files Owned:** `src/sync/useBreakerSync.ts` (Agent 2), `src/store/useUiStore.ts` (Agent 3), `src/sync/__tests__/hooks.test.ts` (Agent 2)
 * **Task:** Expose a clean, strongly-typed React hook API so Claude Design UI components require **zero** inline business logic:
-  * `useBreakerSync()` returns: `{ instance, events, reconciledStates, simulationResult, optimalPlan, conflicts, outboxEvents, telemetry, actions: { reportNodeStatus, requestResource, dispatchPlan, resolveConflict, ingestQrPayload, ingestRadioCode, setSimulatedOffline, trigger2gBlip, resetDemo, importTopologyJson } }`.
+  * `useBreakerSync()` returns: `{ instance, events, reconciledStates, simulationResult, catalogBaselineResult, optimalPlan, conflicts, outboxEvents, telemetry, actions: { reportNodeStatus, requestResource, dispatchPlan, resolveConflict, ingestQrPayload, ingestRadioCode, setSimulatedOffline, trigger2gBlip, resetDemo, importTopologyJson } }` (where `catalogBaselineResult` runs `simulateCascade` on root GPZ faults with nominal `localBufferMinutes` so UI cards can display `PLAN PDF` vs `REALIA Z TERENU` drift with zero `contracts/` edits).
   * `useUiStore()` manages: `scrubberMinute (0..240)`, `isPlaying60x` (`requestAnimationFrame` / `100ms` interval advancing `1 sim min` per `16.6ms` = `60x` real-time!), `selectedZone`, `selectedNodeId`, `isHoveringIntervention`, `activeDrawer ('NONE' | 'CONFLICT' | 'AIRGAP_IN' | 'TOPOLOGY_IMPORT')`, `activeCrewId (101 | 102 | 103)`.
 * **Done When:** `bun test src/sync/__tests__/hooks.test.ts` verifies store/hook state transitions (`reportNodeStatus` -> updated `simulationResult` & `optimalPlan` -> `dispatchPlan` -> `resetDemo`) in `<10 ms`.
 
@@ -191,7 +191,7 @@ WAVE 3 (Parallel Screen Wiring & Demo Hardening — Plugs Into Claude Design UI)
 * **Task:** Wire your Claude Design `/hq` layouts to `useBreakerSync()` and `useUiStore()`:
   * Top 40px strip (`OFFLINE · 0 CLOUD`, `LAST DELTA: 28 B`, `COMMS WINDOW`, clickable `⚠ CRDT CONFLICT` pill, `[QR / RADIO IN]`).
   * Bottom `TERAZ -> +240m` scrubber with `▶ PLAY 60×` and hatched `COMMS BLACKOUT ZONE` past `commsBlackoutHorizonMinute`.
-  * Right-hand Urgency Queue + `⚡ BREAK CASCADE` button (hover preview + 1-click `ZADYSPOJ`).
+  * Right-hand Urgency Queue (displaying crossed-out `~~PLAN PDF~~` vs `REALIA Z TERENU` drift badges when live field buffers diverge from static catalog assumptions) + `⚡ BREAK CASCADE` button (hover preview + 1-click `ZADYSPOJ`).
   * `ConflictDrawer` showing Patrol `#103` (`40m` skewed clock) vs Basement `#102` (`0m` QR/Radio) + 1-click causal resolve (`AC-06`).
   * `AirGapIngestModal` supporting live webcam `jsqr` scan + 19-char `BRK1-...` radio code paste/type + instant demo preset fallback.
 * **Done When:** `bun test src/hq/__tests__/HQPage.test.tsx` verifies Urgency Queue ordering, `ConflictDrawer` resolution click, VHF radio code ingest, and `BREAK CASCADE` dispatch.

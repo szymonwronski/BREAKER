@@ -139,3 +139,12 @@ Behaviour is implemented and tested in `src/sync/crdt.ts`. The contract comments
 - `contracts/sampleData.ts` places it at `52.2375, 21.0212` (Powiśle, left bank, zone `SRODMIESCIE`). All T07 bank-side tests pass with this position.
 - The real Szpital Dziecięcy im. M. Kopernika *may* be on the right bank (ul. Niekłańska, Saska Kępa). This is **unverified**. If confirmed, moving it changes its zone and the `DEMO.md` "cross-river pressure drop" story, so decide deliberately.
 - **Owner:** contracts owner (via `T15`).
+
+---
+
+## 8. Mentor Critique Resolution: "Static Paper Plan vs. Compound Cross-Silo Reality"
+
+- **Mentor pushback received:** *"Doesn't Warsaw already have static crisis plans written out minute-by-minute? Does this solve a real problem?"*
+- **Resolution baked into `README.md`, `PRODUCT.md`, `DEMO.md`, `QA_DEFENSE.md` (`Q0`), `SPEC.md` (§1.4), and `TASKS.md` (`T10`, `T12`) — ZERO `contracts/` changes required:**
+  1. **Thesis & Demo Hook:** Agree upfront that cities have static PDF binders for *1 textbook fault at 100% catalog buffers*, then show how **compound faults + degraded field buffers (`0m` vs `18m` UPS) + separate legal SCADA silos (Stoen ≠ MPWiK ≠ Private Telcos ≠ Hospitals)** break static binders in 5 minutes—especially across Poland's **380 county `PCZK` centers** (Kłodzko/Nysa 2024 flood lesson).
+  2. **UI Proof (`HANDED OFF → T10 + T12`):** `T10` computes `catalogBaselineResult` alongside live `simulationResult` (pure function call, zero schema changes), and `T12` (`TriageRail.tsx`) renders a crossed-out `~~PLAN PDF: T+65m (240m agregat)~~ → REALIA: T+47m (-18m DRIFT)` badge whenever field reports diverge from static assumptions.

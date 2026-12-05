@@ -1,14 +1,22 @@
 # BREAKER — Product Definition (`docs/PRODUCT.md`)
 
-> **One-Line Pitch:** Status maps show you the past—what already broke; **BREAKER** simulates the next 4 hours of urban infrastructure dominoes offline and computes where to place 2 mobile generators to sever the cascade before hospital dialysis runs out of water and cellular towers go dark.
+> **One-Line Pitch:** Every city has a static PDF crisis plan written for *one textbook failure*—and status maps only show what already broke. **BREAKER** dynamically recalculates the next 4 hours of cross-silo infrastructure dominoes offline when real-world buffer failures shatter the paper plan, computing in `<1 ms` where to deploy 2 mobile generators before hospital dialysis loses water and cellular towers go dark.
 
 ---
 
-## 1. Users & Operational Deployment Model
+## 1. Users, Deployment Scale & Why Static Paper Plans Fail
 
-BREAKER is deployed **on-premise per county / city crisis center (`PCZK` / `MCZK` — e.g., Stołeczne Centrum Bezpieczeństwa in Warsaw)**, operating **24/7/365** under Poland's *Crisis Management Act*:
-* **Outside crises (peacetime 24/7 duty):** Used for tabletop exercises, winter stress-testing (*"Which 2 substations create the worst hospital domino chain?"*), and routine outage coordination. Devices auto-sync static topology updates over base Wi-Fi weekly—no manual daily refreshing required.
+BREAKER is deployed **on-premise across Poland's ~380 county and municipal crisis centers (`PCZK` / `MCZK` — from county offices like Kłodzko/Nysa up to Warsaw's Stołeczne Centrum Bezpieczeństwa)**, operating **24/7/365** under Poland's *Crisis Management Act*:
+* **Outside crises (peacetime 24/7 duty):** Used for multi-agency tabletop exercises, winter stress-testing (*"What if 2 substations + 1 booster pump fail simultaneously at 40% fuel?"*), and routine outage coordination. Devices auto-sync static topology updates over station Wi-Fi—no manual daily refreshing required.
 * **During crises (blackout / storm / flood / cyberattack):** Runs **100% local-first** in the browser (`PWA + IndexedDB`). Classified utility schematics stay strictly on authorized HQ machines; only **28-byte numeric event deltas** cross intermittent 2G/LTE, local HQ Wi-Fi, static QR codes, or 19-char VHF voice-radio codes.
+
+### Why Static "Minute-by-Minute" Municipal Plans Collapse in Real Crises
+1. **Combinatorial & Degraded-Buffer Drift (`Paper Plan vs Field Reality`):**  
+   Paper binders (*Plany Zarządzania Kryzysowego*) pre-calculate **one textbook fault assuming 100% catalog buffers**. In a real storm, 3 nodes fail at once, a 5-year-old pump UPS dies in frost at **`0 min` instead of catalog `18–60 min`**, hospital fuel sits at `35%`, and fallen trees double generator ETA. Within 5 minutes, static lookup tables diverge from reality by hours.
+2. **Cross-Operator SCADA Silos (Even in Rich Capitals Like Warsaw):**  
+   Power (`Stoen / E.ON` private grid), water (`MPWiK` municipal utility), LTE towers (`Orange / Play / Plus / T-Mobile` private telcos), and hospitals (`Ministry / Marshal / City` owners) **do not share a unified live SCADA**. Each operator sees only its own silo; when telecoms degrade, nobody sees how an early failure in Silo A + a delay in Silo B kills patients in Silo C.
+3. **380 Polish Counties (`PCZK` — The Sept 2024 Kłodzko / Stronie Śląskie Lesson):**  
+   We use Warsaw on our demo map so Politechnika Warszawska judges immediately recognize the geography—but the acute beachhead is **370+ county-level `PCZK` centers** that have zero enterprise GIS/SCADA, coordinating OSP fire brigades and waterworks off static Word/PDF binders that go blind the moment power and LTE drop.
 
 ### Primary Personas
 1. **MCZK / PCZK Duty Coordinator (`/hq` — Laptop / Wall Display):**
@@ -24,6 +32,7 @@ When `GPZ Praga-Północ (110/15 kV)` trips during a winter storm at `18:00`, **
 * **`18 min` (`18:18`):** `Pompownia Strefowa Praga` exhausts its short booster UPS and drops district water pressure for **38,400 residents**.
 * **`65 min` (`19:05`):** `Szpital Praski (SOR & Dialysis)` **still has 240 minutes of diesel power**—so reactive HQ boards ignore it—**but its 47-minute internal water hydro-tank empties (`18 + 47 = 65 min`)**, forcing emergency shutdown of dialysis for **1,450 patients/staff**.
 * **`82 min` (`19:22`):** `LTE Praga-Centralna` base-station batteries die, plunging **42,000 residents** and field crews into a **total cellular blackout** before HQ dispatches evacuation or generator orders.
+* **`-193 min` / `-18 min` Paper-Plan Drift:** On paper, `Szpital Praski`'s silo plan says **`SAFE · 240 min` (own diesel generator)**, and even a textbook single-fault water calculation expects **`T+65 min`** (`18m` catalog pump UPS + `47m` hospital tank). When MPWiK's basement crew reports offline that the aged pump UPS tripped immediately (`0m`), live reality drops to **`T+47 min`**—a fatal gap no static PDF binder updates in real time.
 * **`+40 min` fatal clock-skew error:** When two offline crews report conflicting pump states without NTP (`BACKUP 40m` on a phone whose clock drifted +5 min ahead vs `DOWN 0m` from the basement), naive *Last-Write-Wins* miscalculates hospital failure at `T+87m` instead of `T+47m`—arriving after dialysis has already failed.
 * **`10.1x` wire bloat:** Standard JSON REST payloads (~282 B + HTTP headers) stall on congested 2G; BREAKER packs every report/request into **28 raw bytes** (10 events = 280 B = **1 static QR code**).
 
@@ -32,7 +41,7 @@ When `GPZ Praga-Północ (110/15 kV)` trips during a winter storm at `18:00`, **
 ## 3. The 10-Second Stage "WOW" Moment
 
 With **Wi-Fi visibly OFF**, two offline field inputs (`GPZ Praga = DOWN` + conflicting `Pompownia Praga` basement QR/delta) merge into `/hq`:
-1. **Pessimistic CRDT** catches the parallel conflict (`40m` vs `0m`) and locks onto the safe worst-case (`0m`), pulling `Szpital Praski` survival down to **`47 MIN`**.
+1. **Pessimistic CRDT + Plan-Drift Alert** catches the parallel conflict (`40m` vs `0m`), crosses out the static paper plan (`~~PLAN PDF: 240m agregat / 65m katalog~~`), and locks onto live cross-silo reality: **`SZPITAL PRASKI FAILS IN 47 MIN`**.
 2. Clicking **`▶ PLAY 60×`** animates glowing red cascade pulses across Warsaw (`Pompownia → Szpital Dializy → OSiR Shelter → T+82m GSM BLACKOUT ZONE`).
 3. Hovering and clicking **`⚡ BREAK CASCADE (2 GENERATORS)`** in **`0.35 ms`** ignores the hospital's already-working power bus and targets the true choke points—**`Pompownia Praga` + `LTE Praga-Centralna`**—turning the doomed red subgraph **cyan/emerald live on screen**, saving **Szpital Praski + 42,000 LTE users + 38,400 water consumers** in one click.
 

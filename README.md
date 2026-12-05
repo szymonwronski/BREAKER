@@ -2,12 +2,16 @@
 
 > **BEST Hacking League 2026 (`[BHL][SW]`) — *Cyfrowa Tarcza: Systemy Odporne na Kryzys***
 
-Status maps show you the past—what already broke. **BREAKER** simulates the next **4 hours** of urban infrastructure dominoes (`Power → Water → Hospital Dialysis → LTE Comms`) **100% offline** and computes in **`<1 ms`** where to deploy finite mobile generators to sever the cascade before life-support buffers run dry and cellular towers go dark.
+Every municipality has an 800-page static PDF crisis plan written for **one textbook fault at 100% catalog buffers**, and traditional status maps only show what already broke. Static binders collapse in the first 5 minutes of a real disaster (as proven in the 2024 Kłodzko/Nysa floods) when **multiple faults hit simultaneously**, aged batteries die in frost faster than paper specs, and Power, Water, Private Telcos, and Hospitals operate in disconnected SCADA silos without internet.
+
+**BREAKER** turns static crisis plans into a **live, offline-first cross-silo recalculation engine**—simulating the next **4 hours** of cascading dominoes as real field deviations arrive (`28 B` packets) and computing in **`<1 ms`** where to deploy finite mobile generators before hospital water runs dry and cellular towers go dark.
 
 ---
 
 ## Key Capabilities
 
+* **Live `STATIC PLAN vs FIELD REALITY` Drift Tracking:** Contrasts textbook paper assumptions (`~~SAFE 240m diesel~~` / `~~T+65m catalog UPS~~`) against degraded multi-silo field reality (`T+47m WATER FAILURE`) the instant an aged pump UPS trips early or multiple feeders fail across separate utility silos.
+* **Built for 380 County Crisis Centers (`PCZK`) & Cross-Silo Capitals (`MCZK`):** Bridges legally separate operators (private power grids, municipal water, private telcos, and hospitals) that share zero unified SCADA—especially in county `PCZK` centers running on static Word/PDF plans.
 * **Deterministic `AND`/`OR` Lag-Time Cascade Engine:** Models cross-sector dependencies and finite backup buffers (UPS, hospital hydro-tanks, diesel tanks, base-station batteries) with an interactive `TERAZ → +4H` (`60×`) timeline scrubber.
 * **Comms Blackout Horizon:** Models LTE/TETRA towers inside the same dependency graph—predicting the exact minute a district loses cellular coverage (`T+82m`) so HQ dispatches orders before radio silence.
 * **`BREAK CASCADE` Cut-Set Optimizer (`0.35 ms`):** Respects physical constraints (`canReceiveMobileGenerator: false` on 110 kV GPZ substations) and ETA margins to target true downstream choke points (`Pompownia Praga` + `Węzeł LTE`), showing a live counterfactual rescue preview before dispatch.
@@ -29,8 +33,7 @@ Status maps show you the past—what already broke. **BREAKER** simulates the ne
 * [`docs/SPIKE.md`](./docs/SPIKE.md) — Benchmarked Go/No-Go technical spike results (`scripts/spike.ts`)
 * [`docs/SPEC.md`](./docs/SPEC.md) — Formulas, acceptance criteria (`AC-01`..`AC-12`), and screen states
 * [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) — Security boundary, vertical slices, and strict 1-owner-per-file map
-* [`docs/DESIGN.md`](./docs/DESIGN.md) — Tactical Swiss Control Room design system & ready-to-paste **Claude Design** prompts
-* [`docs/TASKS.md`](./docs/TASKS.md) — 14 concurrent AI-agent tasks across 3 waves
+* [`docs/TASKS.md`](./docs/TASKS.md) — Concurrent AI-agent tasks across 3 waves + `T15` stabilization gate
 * [`docs/QA_DEFENSE.md`](./docs/QA_DEFENSE.md) — Playbook for the 3-minute finalist jury Q&A
 * [`contracts/`](./contracts/index.ts) — Strict, zero-dependency TypeScript schemas, 28-byte binary codec, and 22-node Warsaw dataset
 
