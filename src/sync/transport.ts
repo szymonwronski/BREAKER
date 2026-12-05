@@ -226,7 +226,8 @@ export interface IncomingFrames {
   readonly rejected: AppendResult['rejected']
 }
 
-export type IncomingFramesListener = (incoming: IncomingFrames) => void
+/** May be async: a rejected promise is caught and shown as `lastError`, like a thrown error. */
+export type IncomingFramesListener = (incoming: IncomingFrames) => unknown
 
 export interface SyncTransportManager {
   start(): Promise<void>
@@ -242,7 +243,8 @@ export interface SyncTransportManager {
   sendOutbox(): Promise<void>
   /**
    * Called after remote frames (relay or another tab) were stored with at least one new event.
-   * Never called for local events, pure duplicates, or while offline (nothing is received then).
+   * Never called for local events, pure duplicates, or after the tab went offline or stopped
+   * (frames still queued at that moment are dropped, exactly like the relay path).
    */
   subscribeIncomingFrames(listener: IncomingFramesListener): () => void
   /** Wipe both route databases (+ relay) and tell other tabs to refresh. */
@@ -375,7 +377,14 @@ export function createSyncTransport(options: SyncTransportOptions): SyncTranspor
 
   const update = (patch: Partial<SyncTelemetry>) => {
     snapshot = { ...snapshot, ...patch }
-    for (const listener of [...listeners]) listener()
+    // A throwing subscriber must never poison the sync queue (`enqueue` reports errors via update).
+    for (const listener of [...listeners]) {
+      try {
+        listener()
+      } catch {
+        // ignored: telemetry subscribers are UI code
+      }
+    }
   }
 
   /** Serializes all database work so acks, ingests and flushes never interleave. */
@@ -414,7 +423,10 @@ export function createSyncTransport(options: SyncTransportOptions): SyncTranspor
   /** Telemetry + `subscribeIncomingFrames` for one remote batch that went through `ingest`. */
   const received = (bytes: Uint8Array, via: TransportChannel, result: AppendResult) => {
     recordReceived(result.inserted.length, via)
-    if (result.rejected.length > 0) update({ lastError: `${via} frames rejected: ${result.rejected[0]!.reason}` })
+    if (result.rejected.length > 0) {
+      const source = via === 'BROADCAST_CHANNEL' ? 'Tab' : 'Relay'
+      update({ lastError: `${source} frames rejected: ${result.rejected[0]!.reason}` })
+    }
     if (result.inserted.length === 0) return
     const incoming: IncomingFrames = {
       bytes,
@@ -423,11 +435,13 @@ export function createSyncTransport(options: SyncTransportOptions): SyncTranspor
       duplicateEventIds: result.duplicateEventIds,
       rejected: result.rejected,
     }
+    const report = (err: unknown) => update({ lastError: errorMessage(err) })
     for (const listener of [...frameListeners]) {
       try {
-        listener(incoming)
+        const pending = listener(incoming)
+        if (pending instanceof Promise) pending.catch(report)
       } catch (err) {
-        update({ lastError: errorMessage(err) })
+        report(err)
       }
     }
   }
@@ -591,6 +605,7 @@ export function createSyncTransport(options: SyncTransportOptions): SyncTranspor
       case 'FRAMES':
         if (msg.to !== null && msg.to !== clientId) return
         void enqueue(async () => {
+          if (!online()) return // went offline or stopped while this message was queued
           const result = await ingest(msg.bytes, 'BROADCAST_CHANNEL')
           received(msg.bytes, 'BROADCAST_CHANNEL', result)
           const stored = [...result.inserted.map((event) => event.eventId), ...result.duplicateEventIds]

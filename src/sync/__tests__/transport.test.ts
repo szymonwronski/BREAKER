@@ -697,6 +697,7 @@ describe('BreakerSync API', () => {
     await field.sendOutbox()
     await settle()
     expect(atHq).toEqual([]) // offline: nothing left the field tab
+    expect(hq.getSnapshot().totalReceivedBytes).toBe(0)
 
     const blip = await field.trigger2gBlip(150)
     expect(blip).toEqual({ sentBytes: 56, receivedBytes: 0, transportsUsed: ['BROADCAST_CHANNEL'] })
@@ -790,5 +791,117 @@ describe('BreakerSync API', () => {
     await m.whenIdle()
     expect(seen).toEqual(['first', 'third', 'third'])
     expect(await eventCount(db)).toBe(2)
+  })
+
+  test('frames queued when the tab goes offline are dropped and not reported', async () => {
+    const hqDb = routeDb('hq')
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => (release = resolve))
+    let ingestCalls = 0
+    const hq = manager({
+      db: hqDb,
+      role: 'HQ',
+      ingest: async (frames, via) => {
+        if (++ingestCalls === 1) await gate // hold the queue on the first batch
+        return appendEvents([frames], { via, enqueueOutbox: false }, hqDb)
+      },
+    })
+    const atHq: IncomingFrames[] = []
+    hq.subscribeIncomingFrames((incoming) => atHq.push(incoming))
+    await hq.start()
+    const peer = new BroadcastChannel(channelName)
+    try {
+      const frames = (event: BreakerEvent) => ({ v: 1, kind: 'FRAMES', from: 'peer', to: null, bytes: encodeBatchToBytes([event]) })
+      peer.postMessage(frames(DEMO_EVENT_1_GPZ_DOWN))
+      await waitFor(() => ingestCalls === 1)
+      peer.postMessage(frames(DEMO_EVENT_2A_PUMP_OPTIMISTIC)) // accepted while online, then queued
+      await settle(30)
+      hq.setSimulatedOffline(true)
+      release()
+      await hq.whenIdle()
+    } finally {
+      peer.close()
+    }
+    expect(ingestCalls).toBe(1)
+    expect(ids(await getAllEvents(hqDb))).toEqual([DEMO_EVENT_1_GPZ_DOWN.eventId])
+    expect(atHq.map((incoming) => incoming.inserted.map((e) => e.eventId))).toEqual([[DEMO_EVENT_1_GPZ_DOWN.eventId]])
+  })
+
+  test('a mixed bus batch reports the rejected frame and still ACKs, even if a listener throws', async () => {
+    const hqDb = routeDb('hq')
+    const hq = manager({ db: hqDb, role: 'HQ' })
+    const atHq: IncomingFrames[] = []
+    hq.subscribeIncomingFrames(() => {
+      throw new Error('listener boom')
+    })
+    hq.subscribeIncomingFrames((incoming) => atHq.push(incoming))
+    await hq.start()
+
+    const good = encodeBatchToBytes([DEMO_EVENT_1_GPZ_DOWN])
+    const corrupted = encodeBatchToBytes([DEMO_EVENT_2A_PUMP_OPTIMISTIC])
+    corrupted[9] = corrupted[9]! ^ 0x10
+    const mixed = new Uint8Array(2 * PACKET_BYTE_LENGTH)
+    mixed.set(good, 0)
+    mixed.set(corrupted, PACKET_BYTE_LENGTH)
+
+    const peer = new BroadcastChannel(channelName)
+    const acks: unknown[] = []
+    peer.onmessage = (event: MessageEvent) => {
+      const msg = event.data as { kind?: unknown; to?: unknown; eventIds?: unknown }
+      if (msg.kind === 'ACK' && msg.to === 'peer') acks.push(msg.eventIds)
+    }
+    try {
+      peer.postMessage({ v: 1, kind: 'FRAMES', from: 'peer', to: null, bytes: mixed })
+      await waitFor(() => acks.length === 1)
+    } finally {
+      peer.close()
+    }
+    expect(acks).toEqual([[DEMO_EVENT_1_GPZ_DOWN.eventId]])
+    expect(atHq).toHaveLength(1)
+    expect(summary(atHq[0]!)).toMatchObject({ byteLength: 56, inserted: [DEMO_EVENT_1_GPZ_DOWN.eventId], rejected: 1 })
+    // The listener error is reported after the rejection notice.
+    expect(hq.getSnapshot().lastError).toBe('listener boom')
+  })
+
+  test('rejected frames name the source in lastError', async () => {
+    const { m, sockets } = fakeRelayManager()
+    await m.start()
+    sockets[0]!.open()
+    const corrupted = encodeBatchToBytes([DEMO_EVENT_1_GPZ_DOWN])
+    corrupted[9] = corrupted[9]! ^ 0x10
+    sockets[0]!.receive({ type: 'DELTA_BATCH', packetsBase64: bytesToBase64(corrupted), byteLength: 28, eventCount: 1 })
+    await m.whenIdle()
+    expect(m.getSnapshot().lastError).toStartWith('Relay frames rejected: ')
+  })
+
+  test('an async listener that rejects is caught and shown as lastError', async () => {
+    const { m, db, sockets } = fakeRelayManager()
+    m.subscribeIncomingFrames(async () => {
+      await Bun.sleep(1)
+      throw new Error('async boom')
+    })
+    await m.start()
+    sockets[0]!.open()
+    const one = encodeBatchToBytes([DEMO_EVENT_1_GPZ_DOWN])
+    sockets[0]!.receive({ type: 'DELTA_BATCH', packetsBase64: bytesToBase64(one), byteLength: 28, eventCount: 1 })
+    await m.whenIdle()
+    await waitFor(() => m.getSnapshot().lastError === 'async boom')
+    expect(await eventCount(db)).toBe(1)
+  })
+
+  test('a throwing telemetry subscriber never blocks the sync queue', async () => {
+    const { m, db, sockets } = fakeRelayManager()
+    m.subscribe(() => {
+      throw new Error('ui boom')
+    })
+    await m.start()
+    sockets[0]!.open()
+    for (const event of [DEMO_EVENT_1_GPZ_DOWN, DEMO_EVENT_2A_PUMP_OPTIMISTIC]) {
+      const bytes = encodeBatchToBytes([event])
+      sockets[0]!.receive({ type: 'DELTA_BATCH', packetsBase64: bytesToBase64(bytes), byteLength: 28, eventCount: 1 })
+    }
+    await m.whenIdle()
+    expect(await eventCount(db)).toBe(2)
+    expect(m.getSnapshot().totalReceivedBytes).toBe(56)
   })
 })
