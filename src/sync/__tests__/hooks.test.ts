@@ -1,7 +1,7 @@
-import { afterAll, afterEach, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
-import { createElement } from 'react';
+import { StrictMode, createElement } from 'react';
 import {
   DEFAULT_EMERGENCY_ASSETS,
   DEMO_EVENT_1_GPZ_DOWN,
@@ -13,16 +13,23 @@ import {
 import { createFieldEvent, encodeDispatchMeta } from '../crdt.ts';
 import { BreakerDexieDb, appendEvents } from '../db.ts';
 import { encodeOutboxQrPayload } from '../qr.ts';
-import { createSyncTransport } from '../transport.ts';
+import {
+  createSyncTransport,
+  type BroadcastChannelLike,
+  type WebSocketLike,
+} from '../transport.ts';
 
 // DOM globals must be registered before React / Testing Library load (AGENTS.md §8).
-GlobalRegistrator.register({ url: 'http://localhost/' });
+if (!GlobalRegistrator.isRegistered) {
+  GlobalRegistrator.register({ url: 'http://localhost/' });
+}
 const rtl = await import('@testing-library/react');
 const { useUiStore, MAX_SCRUBBER_MINUTE, PLAYBACK_TICK_MS } = await import(
   '../../store/useUiStore.ts'
 );
 const { deriveBreakerState } = await import('../breakerCore.ts');
 const { createDexieBreakerSync, useDexieBreakerSync } = await import('../dexieBreakerSync.ts');
+const { createBreakerSync } = await import('../createBreakerSync.ts');
 const { BreakerSyncProvider } = await import('../BreakerSyncProvider.tsx');
 const { useBreakerSync } = await import('../useBreakerSync.ts');
 
@@ -38,6 +45,13 @@ function createTestDb(): BreakerDexieDb {
   return db;
 }
 
+beforeAll(() => {
+  // Another test file's afterAll may have called unregister() before this suite runs.
+  if (!GlobalRegistrator.isRegistered) {
+    GlobalRegistrator.register({ url: 'http://localhost/' });
+  }
+});
+
 afterEach(async () => {
   rtl.cleanup();
   useUiStore.getState().resetUi();
@@ -48,7 +62,9 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
-  await GlobalRegistrator.unregister();
+  if (GlobalRegistrator.isRegistered) {
+    await GlobalRegistrator.unregister();
+  }
 });
 
 describe('useUiStore — Tactical Client UI State', () => {
@@ -545,5 +561,439 @@ describe('useDexieBreakerSync — Hook Lifecycle & T15 Handoffs', () => {
 
     unmount();
     transport.stop();
+  });
+});
+
+/* ============================================================================
+ * T10b — Real Provider: /field <-> /hq Transport, Offline Toggle, Air-Gap Telemetry & Factory
+ * ========================================================================== */
+
+function createInMemoryBusHub() {
+  const channels = new Map<string, Set<BroadcastChannelLike & { closed: boolean }>>();
+  const sentMessages: Array<{ channel: string; data: unknown }> = [];
+
+  const createBroadcastChannel = (name: string): BroadcastChannelLike => {
+    const peerSet = channels.get(name) ?? new Set();
+    channels.set(name, peerSet);
+
+    const self: BroadcastChannelLike & { closed: boolean } = {
+      onmessage: null,
+      closed: false,
+      postMessage(message: unknown) {
+        if (self.closed) return;
+        sentMessages.push({ channel: name, data: message });
+        const cloned =
+          message instanceof Uint8Array ? new Uint8Array(message) : structuredClone(message);
+        for (const peer of [...peerSet]) {
+          if (peer !== self && !peer.closed) {
+            queueMicrotask(() => {
+              if (!peer.closed) {
+                peer.onmessage?.({ data: cloned });
+              }
+            });
+          }
+        }
+      },
+      close() {
+        self.closed = true;
+        peerSet.delete(self);
+      },
+    };
+
+    peerSet.add(self);
+    return self;
+  };
+
+  return { createBroadcastChannel, sentMessages };
+}
+
+describe('T10b — End-to-End /field <-> /hq Real Provider via createBreakerSync()', () => {
+  test('/field offline report hides from /hq on shared origin IDB, syncs on setSimulatedOffline(false), dispatches back, and resetDemo clears both (<10 ms)', async () => {
+    // Shared IDBFactory simulates two tabs (/field and /hq) running on the exact same browser origin!
+    const sharedIdb = new IDBFactory();
+    const dbOptions = { indexedDB: sharedIdb, IDBKeyRange };
+    const hub = createInMemoryBusHub();
+
+    const fieldImpl = createBreakerSync(
+      { protocol: 'https:', hostname: 'localhost', pathname: '/field', search: '' },
+      {
+        dbOptions,
+        simulatedOffline: true,
+        createBroadcastChannel: hub.createBroadcastChannel,
+      }
+    );
+    const hqImpl = createBreakerSync(
+      { protocol: 'https:', hostname: 'localhost', pathname: '/hq', search: '' },
+      {
+        dbOptions,
+        simulatedOffline: false,
+        createBroadcastChannel: hub.createBroadcastChannel,
+      }
+    );
+
+    expect(fieldImpl.kind).toBe('dexie');
+    expect(hqImpl.kind).toBe('dexie');
+
+    const fieldHook = rtl.renderHook(() => useBreakerSync(), {
+      wrapper: ({ children }) =>
+        createElement(
+          StrictMode,
+          null,
+          createElement(BreakerSyncProvider, { implementation: fieldImpl, children })
+        ),
+    });
+    const hqHook = rtl.renderHook(() => useBreakerSync(), {
+      wrapper: ({ children }) =>
+        createElement(
+          StrictMode,
+          null,
+          createElement(BreakerSyncProvider, { implementation: hqImpl, children })
+        ),
+    });
+
+    await rtl.waitFor(() => {
+      expect(fieldHook.result.current.telemetry.simulatedOffline).toBe(true);
+      expect(hqHook.result.current.telemetry.simulatedOffline).toBe(false);
+    });
+
+    // 1. /field reports GPZ Praga DOWN while offline -> queued in breaker-field outbox (28 B), invisible to breaker-hq!
+    await rtl.act(async () => {
+      await fieldHook.result.current.actions.reportNodeStatus({
+        nodeId: 'gpz-praga-polnoc',
+        status: 'DOWN',
+        bufferMinutes: 0,
+        requestedResource: 'REPAIR_CREW',
+        actorId: 101,
+      });
+    });
+
+    await rtl.waitFor(() => {
+      expect(fieldHook.result.current.events).toHaveLength(1);
+      expect(fieldHook.result.current.outboxEvents).toHaveLength(1);
+      expect(fieldHook.result.current.telemetry.outboxEventCount).toBe(1);
+      expect(fieldHook.result.current.telemetry.outboxByteLength).toBe(28);
+    });
+
+    // NOTES §6.1: /hq on the same origin IndexedDB must NOT see /field's unsynced offline report!
+    expect(hqHook.result.current.events).toHaveLength(0);
+    expect(hqHook.result.current.simulationResult.urgencyQueue).toHaveLength(0);
+
+    // 2. /field comes online -> 28 B crosses BroadcastChannel, /hq cascade ignites, /field outbox drains!
+    await rtl.act(async () => {
+      fieldHook.result.current.actions.setSimulatedOffline(false);
+      await new Promise((res) => setTimeout(res, 25));
+    });
+
+    await rtl.waitFor(() => {
+      expect(hqHook.result.current.events).toHaveLength(1);
+      expect(
+        hqHook.result.current.simulationResult.nodeForecasts['pompownia-praga']!.failsAtMinute
+      ).toBe(18);
+      expect(
+        hqHook.result.current.simulationResult.nodeForecasts['szpital-praski-dializy']!
+          .failsAtMinute
+      ).toBe(65);
+      expect(hqHook.result.current.simulationResult.commsBlackoutHorizonMinute).toBe(82);
+      expect(hqHook.result.current.telemetry.lastSyncedByteCount).toBe(28);
+      expect(hqHook.result.current.telemetry.lastTransportUsed).toBe('BROADCAST_CHANNEL');
+
+      expect(fieldHook.result.current.outboxEvents).toHaveLength(0);
+      expect(fieldHook.result.current.telemetry.outboxEventCount).toBe(0);
+      expect(fieldHook.result.current.telemetry.lastSyncedByteCount).toBe(28);
+      expect(fieldHook.result.current.telemetry.lastTransportUsed).toBe('BROADCAST_CHANNEL');
+    });
+
+    // 3. /hq dispatches optimalPlan (56 B) -> calms /hq cascade AND delivers mission placements to /field!
+    const plan = hqHook.result.current.optimalPlan;
+    expect(plan.placements).toHaveLength(2);
+
+    await rtl.act(async () => {
+      await hqHook.result.current.actions.dispatchPlan(plan);
+      await new Promise((res) => setTimeout(res, 25));
+    });
+
+    await rtl.waitFor(() => {
+      expect(hqHook.result.current.simulationResult.commsBlackoutHorizonMinute).toBeNull();
+      expect(
+        hqHook.result.current.simulationResult.nodeForecasts['szpital-praski-dializy']!
+          .failsAtMinute
+      ).toBeNull();
+
+      expect(fieldHook.result.current.dispatchedPlacements).toHaveLength(2);
+      const pumpMission = fieldHook.result.current.dispatchedPlacements.find(
+        (p) => p.targetNodeId === 'pompownia-praga'
+      );
+      expect(pumpMission).toBeDefined();
+      expect(pumpMission!.assetId).toBe('gen-mobilny-1');
+      expect(pumpMission!.etaMinutes).toBe(14);
+      expect(pumpMission!.arrivalMarginMinutes).toBeGreaterThan(0);
+      expect(fieldHook.result.current.telemetry.lastSyncedByteCount).toBe(56);
+    });
+
+    // 4. Warm up and verify resetDemo() clears BOTH breaker-hq and breaker-field in <10 ms!
+    await rtl.act(async () => {
+      await hqHook.result.current.actions.resetDemo();
+      await new Promise((res) => setTimeout(res, 20));
+    });
+    await rtl.act(async () => {
+      await hqHook.result.current.actions.reportNodeStatus({
+        nodeId: 'gpz-praga-polnoc',
+        status: 'DOWN',
+        bufferMinutes: 0,
+      });
+      await new Promise((res) => setTimeout(res, 25));
+    });
+    await rtl.waitFor(() => {
+      expect(fieldHook.result.current.events).toHaveLength(1);
+    });
+
+    let resetElapsedMs = 0;
+    await rtl.act(async () => {
+      const t0 = performance.now();
+      await hqHook.result.current.actions.resetDemo();
+      resetElapsedMs = performance.now() - t0;
+      await new Promise((res) => setTimeout(res, 25));
+    });
+    expect(resetElapsedMs).toBeLessThan(10);
+
+    await rtl.waitFor(() => {
+      expect(hqHook.result.current.events).toHaveLength(0);
+      expect(hqHook.result.current.outboxEvents).toHaveLength(0);
+      expect(hqHook.result.current.telemetry.lastSyncedByteCount).toBe(0);
+      expect(hqHook.result.current.telemetry.lastTransportUsed).toBeNull();
+
+      expect(fieldHook.result.current.events).toHaveLength(0);
+      expect(fieldHook.result.current.outboxEvents).toHaveLength(0);
+      expect(fieldHook.result.current.dispatchedPlacements).toHaveLength(0);
+    });
+
+    fieldHook.unmount();
+    hqHook.unmount();
+  });
+
+  test('trigger2gBlip flushes queued 28 B from offline /field to /hq and restores offline mode', async () => {
+    const sharedIdb = new IDBFactory();
+    const dbOptions = { indexedDB: sharedIdb, IDBKeyRange };
+    const hub = createInMemoryBusHub();
+
+    const fieldImpl = createBreakerSync(
+      { protocol: 'https:', hostname: 'localhost', pathname: '/field', search: '' },
+      {
+        dbOptions,
+        simulatedOffline: true,
+        createBroadcastChannel: hub.createBroadcastChannel,
+      }
+    );
+    const hqImpl = createBreakerSync(
+      { protocol: 'https:', hostname: 'localhost', pathname: '/hq', search: '' },
+      {
+        dbOptions,
+        simulatedOffline: false,
+        createBroadcastChannel: hub.createBroadcastChannel,
+      }
+    );
+
+    const fieldHook = rtl.renderHook(() => useBreakerSync(), {
+      wrapper: ({ children }) =>
+        createElement(BreakerSyncProvider, { implementation: fieldImpl, children }),
+    });
+    const hqHook = rtl.renderHook(() => useBreakerSync(), {
+      wrapper: ({ children }) =>
+        createElement(BreakerSyncProvider, { implementation: hqImpl, children }),
+    });
+
+    await rtl.act(async () => {
+      await fieldHook.result.current.actions.reportNodeStatus({
+        nodeId: 'gpz-praga-polnoc',
+        status: 'DOWN',
+        bufferMinutes: 0,
+        actorId: 101,
+      });
+    });
+
+    await rtl.waitFor(() => {
+      expect(fieldHook.result.current.outboxEvents).toHaveLength(1);
+    });
+    expect(hqHook.result.current.events).toHaveLength(0);
+
+    const blipResult = await rtl.act(async () =>
+      fieldHook.result.current.actions.trigger2gBlip(25)
+    );
+
+    expect(blipResult).toEqual({
+      sentBytes: 28,
+      receivedBytes: 0,
+      transportsUsed: ['BROADCAST_CHANNEL'],
+    });
+
+    await rtl.waitFor(() => {
+      expect(fieldHook.result.current.telemetry.simulatedOffline).toBe(true);
+      expect(fieldHook.result.current.outboxEvents).toHaveLength(0);
+      expect(hqHook.result.current.events).toHaveLength(1);
+      expect(hqHook.result.current.telemetry.lastSyncedByteCount).toBe(28);
+    });
+
+    fieldHook.unmount();
+    hqHook.unmount();
+  });
+
+  test('air-gap QR and VHF radio ingests update telemetry, and importTopologyJson clears outbox counters', async () => {
+    const db = createTestDb();
+    const impl = createDexieBreakerSync({
+      role: 'HQ',
+      db,
+      simulatedOffline: true,
+      createBroadcastChannel: null,
+    });
+
+    const { result, unmount } = rtl.renderHook(() => useBreakerSync(), {
+      wrapper: ({ children }) =>
+        createElement(BreakerSyncProvider, { implementation: impl, children }),
+    });
+
+    // Ingest 1 event via QR_AIRGAP -> telemetry reflects 28 B via QR_AIRGAP
+    const qr = encodeOutboxQrPayload([DEMO_EVENT_1_GPZ_DOWN]);
+    expect(qr.ok).toBe(true);
+    await rtl.act(async () => {
+      if (qr.ok) {
+        const res = await result.current.actions.ingestQrPayload(qr.payload);
+        expect(res.ok).toBe(true);
+      }
+    });
+
+    await rtl.waitFor(() => {
+      expect(result.current.telemetry.lastSyncedByteCount).toBe(28);
+      expect(result.current.telemetry.lastTransportUsed).toBe('QR_AIRGAP');
+      expect(result.current.telemetry.totalReceivedBytes).toBe(28);
+    });
+
+    // Ingest 1 event via RADIO_VOICE_CODE -> telemetry reflects 28 B via RADIO_VOICE_CODE
+    await rtl.act(async () => {
+      const radioRes = await result.current.actions.ingestRadioCode('BRK1-N002-G000-90D5');
+      expect(radioRes.ok).toBe(true);
+    });
+
+    await rtl.waitFor(() => {
+      expect(result.current.telemetry.lastSyncedByteCount).toBe(28);
+      expect(result.current.telemetry.lastTransportUsed).toBe('RADIO_VOICE_CODE');
+      expect(result.current.telemetry.totalReceivedBytes).toBe(56);
+    });
+
+    // Queue a local report while offline so outboxEventCount becomes 1 (28 B)
+    await rtl.act(async () => {
+      await result.current.actions.reportNodeStatus({
+        nodeId: 'lte-praga-centralna',
+        status: 'BACKUP',
+        bufferMinutes: 60,
+      });
+    });
+
+    await rtl.waitFor(() => {
+      expect(result.current.telemetry.outboxEventCount).toBe(1);
+      expect(result.current.telemetry.outboxByteLength).toBe(28);
+    });
+
+    // Importing a new topology wipes events AND refreshes outbox telemetry to 0
+    const customInstance: AdministrativeInstance = {
+      ...WARSAW_MCZK_INSTANCE,
+      instanceId: 'pczk-nysa',
+      name: 'PCZK Nysa',
+      level: 'PCZK_COUNTY',
+    };
+
+    await rtl.act(async () => {
+      const imp = await result.current.actions.importTopologyJson(
+        JSON.stringify(customInstance)
+      );
+      expect(imp.ok).toBe(true);
+    });
+
+    await rtl.waitFor(() => {
+      expect(result.current.instance.instanceId).toBe('pczk-nysa');
+      expect(result.current.events).toHaveLength(0);
+      expect(result.current.outboxEvents).toHaveLength(0);
+      expect(result.current.telemetry.outboxEventCount).toBe(0);
+      expect(result.current.telemetry.outboxByteLength).toBe(0);
+      expect(result.current.telemetry.lastTransportUsed).toBeNull();
+    });
+
+    unmount();
+  });
+
+  test('createBreakerSync selects ?mem=1 fallback, keeps relay disabled by default (AC-01), and opts in on ?relay=1 under StrictMode', async () => {
+    const memImpl = createBreakerSync({
+      protocol: 'https:',
+      hostname: '192.168.1.10',
+      pathname: '/hq',
+      search: '?mem=1',
+    });
+    expect(memImpl.kind).toBe('memory');
+
+    const wsUrls: string[] = [];
+    const fakeWs = (url: string): WebSocketLike => {
+      wsUrls.push(url);
+      return {
+        readyState: 0,
+        onopen: null,
+        onmessage: null,
+        onclose: null,
+        onerror: null,
+        send() {},
+        close() {},
+      };
+    };
+
+    const sharedIdb = new IDBFactory();
+    const hub = createInMemoryBusHub();
+
+    // Default (/hq without ?relay=1): zero WebSocket connections attempted (AC-01 offline safety)
+    const defaultImpl = createBreakerSync(
+      { protocol: 'https:', hostname: '192.168.1.10', pathname: '/hq', search: '' },
+      {
+        dbOptions: { indexedDB: sharedIdb, IDBKeyRange },
+        createWebSocket: fakeWs,
+        createBroadcastChannel: hub.createBroadcastChannel,
+      }
+    );
+    const h1 = rtl.renderHook(() => useBreakerSync(), {
+      wrapper: ({ children }) =>
+        createElement(
+          StrictMode,
+          null,
+          createElement(BreakerSyncProvider, { implementation: defaultImpl, children })
+        ),
+    });
+    await rtl.waitFor(() => {
+      expect(h1.result.current.telemetry.relayState).toBe('DISABLED');
+    });
+    expect(wsUrls).toEqual([]);
+    // StrictMode double-mount must emit at most ONE HELLO on BroadcastChannel!
+    const hellos = hub.sentMessages.filter(
+      (m) => (m.data as { kind?: string } | null)?.kind === 'HELLO'
+    );
+    expect(hellos).toHaveLength(1);
+    h1.unmount();
+
+    // Opt-in (?relay=1 on https:): connects to wss://<hostname>:8787 exactly once even under StrictMode!
+    const relayImpl = createBreakerSync(
+      { protocol: 'https:', hostname: '192.168.1.10', pathname: '/hq', search: '?relay=1' },
+      {
+        dbOptions: { indexedDB: new IDBFactory(), IDBKeyRange },
+        createWebSocket: fakeWs,
+        createBroadcastChannel: null,
+      }
+    );
+    const h2 = rtl.renderHook(() => useBreakerSync(), {
+      wrapper: ({ children }) =>
+        createElement(
+          StrictMode,
+          null,
+          createElement(BreakerSyncProvider, { implementation: relayImpl, children })
+        ),
+    });
+    await rtl.waitFor(() => {
+      expect(wsUrls).toEqual(['wss://192.168.1.10:8787']);
+    });
+    h2.unmount();
   });
 });
