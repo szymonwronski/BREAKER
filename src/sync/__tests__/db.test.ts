@@ -9,21 +9,29 @@ import {
   DEMO_EVENT_2B_PUMP_DEAD_CONFLICT,
   DEMO_SCENARIO_EVENTS,
   PACKET_BYTE_LENGTH,
+  WARSAW_MCZK_INSTANCE,
   decodeBatchFromBytes,
   decodeEventFromBytes,
   encodeBatchToBytes,
   encodeEventToBytes,
+  type AdministrativeInstance,
   type BreakerEvent,
+  type InfrastructureNode,
   type TransportChannel,
 } from '../../../contracts/index.ts'
 import {
   BreakerDexieDb,
   appendEvents,
+  clearCustomTopology,
+  getActiveInstance,
   getAllEvents,
   getBreakerDb,
   getKnownEventIds,
   getUnsyncedPackets,
+  importCustomTopologyJson,
   markSynced,
+  resetDemoEvents,
+  validateAdministrativeInstance,
 } from '../db.ts'
 
 const EPOCH = Date.parse('2026-12-05T17:00:00Z')
@@ -291,6 +299,195 @@ describe('queries and persistence', () => {
 
     expect(await getAllEvents(db)).toHaveLength(3)
     expect((await getUnsyncedPackets(db)).byteLength).toBe(3 * PACKET_BYTE_LENGTH)
+  })
+})
+
+function makeNode(id: string, numericId: number, inputNodeIds: string[] = []): InfrastructureNode {
+  return {
+    id,
+    numericId,
+    name: `Węzeł ${id}`,
+    shortLabel: id,
+    zone: 'TARGOWEK',
+    type: 'WATER_PUMP',
+    silhouette: 'DIAMOND',
+    lat: 52.4,
+    lng: 20.93,
+    peopleAffected: 100,
+    criticalityWeight: 50,
+    canReceiveMobileGenerator: true,
+    canReceiveWaterTanker: false,
+    defaultStatus: 'UP',
+    dependencies: inputNodeIds.length
+      ? [
+          {
+            ruleId: `r-${id}`,
+            resource: 'POWER',
+            gate: 'OR',
+            inputNodeIds,
+            localBufferMinutes: 30,
+            provenance: 'OPERATOR_GIS_CIM',
+          },
+        ]
+      : [],
+  }
+}
+
+const COUNTY: AdministrativeInstance = {
+  instanceId: 'pczk-legionowo',
+  name: 'PCZK Legionowo — Łąki i Żółć',
+  level: 'PCZK_COUNTY',
+  topologyVersion: '2026.12-test',
+  lastUpdatedIso: '2026-12-05T08:00:00Z',
+  zones: [{ id: 'TARGOWEK', name: 'Północ', centerLat: 52.4, centerLng: 20.93 }],
+  nodes: [makeNode('gpz', 1), makeNode('pompa', 2, ['gpz']), makeNode('szpital', 3, ['pompa', 'gpz'])],
+}
+
+describe('resetDemoEvents (AC-12)', () => {
+  test('clears a large log and outbox in under 50 ms', async () => {
+    await appendEvents(Array.from({ length: 250 }, (_, i) => makeEvent(i)), {}, db)
+    expect(await db.events.count()).toBe(250)
+
+    const startedAt = performance.now()
+    await resetDemoEvents(db)
+    const elapsedMs = performance.now() - startedAt
+
+    expect(elapsedMs).toBeLessThan(50)
+    expect(await db.events.count()).toBe(0)
+    expect(await db.outbox.count()).toBe(0)
+  })
+
+  test('keeps the imported topology and accepts the same events again', async () => {
+    await importCustomTopologyJson(JSON.stringify(COUNTY), db)
+    await appendEvents(DEMO_SCENARIO_EVENTS, {}, db)
+
+    await resetDemoEvents(db)
+    const replay = await appendEvents(DEMO_SCENARIO_EVENTS, {}, db)
+
+    expect(await getActiveInstance(db)).toEqual(COUNTY)
+    expect(replay.inserted).toHaveLength(3)
+    expect((await getUnsyncedPackets(db)).byteLength).toBe(3 * PACKET_BYTE_LENGTH)
+  })
+
+  test('is a no-op on an empty database', async () => {
+    await resetDemoEvents(db)
+
+    expect(await getAllEvents(db)).toEqual([])
+  })
+})
+
+describe('custom topology import (AC-12)', () => {
+  test('defaults to the bundled Warsaw instance', async () => {
+    expect(await getActiveInstance(db)).toBe(WARSAW_MCZK_INSTANCE)
+  })
+
+  test('accepts the bundled Warsaw instance as JSON', async () => {
+    const result = await importCustomTopologyJson(JSON.stringify(WARSAW_MCZK_INSTANCE), db)
+
+    expect(result).toEqual({ ok: true, instance: WARSAW_MCZK_INSTANCE })
+  })
+
+  test('activates a custom instance and keeps it across a reopened handle (F5)', async () => {
+    expect((await importCustomTopologyJson(JSON.stringify(COUNTY), db)).ok).toBe(true)
+    db.close()
+    db = openDb()
+
+    const active = await getActiveInstance(db)
+    expect(active).toEqual(COUNTY)
+    expect(active.name).toBe('PCZK Legionowo — Łąki i Żółć')
+  })
+
+  test('tolerates a UTF-8 byte-order mark', async () => {
+    const withBom = String.fromCharCode(0xfeff) + JSON.stringify(COUNTY)
+
+    expect(() => JSON.parse(withBom)).toThrow()
+    expect((await importCustomTopologyJson(withBom, db)).ok).toBe(true)
+  })
+
+  test('clearCustomTopology reverts to Warsaw', async () => {
+    await importCustomTopologyJson(JSON.stringify(COUNTY), db)
+    await clearCustomTopology(db)
+
+    expect(await getActiveInstance(db)).toBe(WARSAW_MCZK_INSTANCE)
+  })
+
+  test('falls back to Warsaw when the stored copy is corrupt', async () => {
+    await db.meta.put({ key: 'customTopology', value: { instanceId: 'half-written' } })
+
+    expect(await getActiveInstance(db)).toBe(WARSAW_MCZK_INSTANCE)
+  })
+
+  test('does not touch the event log', async () => {
+    await appendEvents(DEMO_SCENARIO_EVENTS, {}, db)
+    await importCustomTopologyJson(JSON.stringify(COUNTY), db)
+
+    expect(await db.events.count()).toBe(3)
+  })
+})
+
+type Mutable<T> = { -readonly [K in keyof T]: Mutable<T[K]> }
+type Draft = Mutable<AdministrativeInstance>
+
+const nodeAt = (draft: Draft, i: number) => draft.nodes[i]!
+const ruleOf = (draft: Draft, i: number) => nodeAt(draft, i).dependencies[0]!
+
+const INVALID: [label: string, mutate: (draft: Draft) => void, expected: string][] = [
+  ['missing nodes', (d) => delete (d as Partial<Draft>).nodes, 'nodes: expected a non-empty array'],
+  ['empty zones', (d) => (d.zones = []), 'zones: expected a non-empty array'],
+  ['duplicate zone', (d) => d.zones.push({ ...d.zones[0]! }), 'zones[1].id: duplicate zone'],
+  ['unknown level', (d) => (d.level = 'GALAXY' as never), 'level: expected one of'],
+  ['unparseable date', (d) => (d.lastUpdatedIso = 'yesterday'), 'lastUpdatedIso: expected an ISO-8601 date'],
+  ['node that is not an object', (d) => d.nodes.push(null as never), 'nodes[3]: expected an object'],
+  ['duplicate node id', (d) => (nodeAt(d, 1).id = 'gpz'), 'nodes[1].id: duplicate node id'],
+  ['duplicate numericId', (d) => (nodeAt(d, 1).numericId = 1), 'nodes[1].numericId: duplicate numericId 1'],
+  ['numericId 0', (d) => (nodeAt(d, 0).numericId = 0), 'nodes[0].numericId: expected a number in 1..65535'],
+  ['numericId above uint16', (d) => (nodeAt(d, 0).numericId = 70000), 'nodes[0].numericId: expected a number'],
+  ['fractional numericId', (d) => (nodeAt(d, 0).numericId = 1.5), 'nodes[0].numericId: expected an integer'],
+  ['undeclared zone', (d) => (nodeAt(d, 0).zone = 'SRODMIESCIE'), 'nodes[0].zone: zone "SRODMIESCIE"'],
+  ['unknown silhouette', (d) => (nodeAt(d, 0).silhouette = 'STAR' as never), 'nodes[0].silhouette'],
+  ['prototype key as enum', (d) => (nodeAt(d, 0).type = 'toString' as never), 'nodes[0].type'],
+  ['string instead of a guard flag', (d) => (nodeAt(d, 0).canReceiveMobileGenerator = 'false' as never), 'nodes[0].canReceiveMobileGenerator'],
+  ['criticality above 100', (d) => (nodeAt(d, 0).criticalityWeight = 101), 'nodes[0].criticalityWeight'],
+  ['latitude out of range', (d) => (nodeAt(d, 0).lat = 120), 'nodes[0].lat'],
+  ['dependencies not an array', (d) => (nodeAt(d, 0).dependencies = {} as never), 'nodes[0].dependencies'],
+  ['negative buffer', (d) => (ruleOf(d, 1).localBufferMinutes = -1), 'nodes[1].dependencies[0].localBufferMinutes'],
+  ['rule without inputs', (d) => (ruleOf(d, 1).inputNodeIds = []), 'nodes[1].dependencies[0].inputNodeIds'],
+  ['dangling input', (d) => (ruleOf(d, 1).inputNodeIds = ['ghost']), 'inputNodeIds[0]: unknown node "ghost"'],
+  ['self dependency', (d) => (ruleOf(d, 1).inputNodeIds = ['pompa']), 'inputNodeIds[0]: a node cannot depend on itself'],
+  [
+    'dependency cycle',
+    (d) => (nodeAt(d, 0).dependencies = [{ ...ruleOf(d, 1), inputNodeIds: ['szpital'] }]),
+    'dependency cycle gpz -> szpital -> pompa -> gpz',
+  ],
+]
+
+describe('invalid topology import', () => {
+  test.each(INVALID)('rejects %s and keeps the active topology', async (_label, mutate, expected) => {
+    await importCustomTopologyJson(JSON.stringify(COUNTY), db)
+    const draft = structuredClone(COUNTY) as Draft
+    draft.name = 'MUST NOT BECOME ACTIVE'
+    mutate(draft)
+
+    const result = await importCustomTopologyJson(JSON.stringify(draft), db)
+
+    expect(result.ok).toBe(false)
+    if (!result.ok) expect(result.errors.join('\n')).toContain(expected)
+    expect(await getActiveInstance(db)).toEqual(COUNTY)
+  })
+
+  test.each(['', 'not json {', '{"nodes": [}'])('reports unparseable input %p instead of throwing', async (raw) => {
+    const result = await importCustomTopologyJson(raw, db)
+
+    expect(result.ok).toBe(false)
+    if (!result.ok) expect(result.errors[0]).toContain('not valid JSON')
+  })
+
+  // Each value is wrapped in a tuple, otherwise Bun spreads the `[]` row into zero arguments.
+  test.each([[null], [[]], [42], ['topology']])('rejects a non-object root: %p', (value) => {
+    expect(validateAdministrativeInstance(value)).toEqual({
+      ok: false,
+      errors: ['$: expected a JSON object (AdministrativeInstance)'],
+    })
   })
 })
 
