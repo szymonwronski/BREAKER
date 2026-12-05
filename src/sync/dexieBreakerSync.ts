@@ -1,22 +1,24 @@
 /**
- * BREAKER — Dexie + transports implementation of `BreakerSync` (T10, moved behind the T10a seam)
+ * BREAKER — Dexie + transports implementation of `BreakerSync` (T10b)
  * Owner: Agent 2 (Sync/CRDT — Claude Design Seam)
  *
- * Per-route IndexedDB event log and outbox, Safety-First CRDT, engine derivation
- * (`breakerCore.ts`) and multi-transport sync. Screens never import this file: they call
- * `useBreakerSync()`.
+ * Per-route IndexedDB event log and outbox (`breaker-hq` vs `breaker-field`),
+ * Safety-First CRDT, engine derivation (`breakerCore.ts`), air-gap QR/VHF
+ * helpers (`qr.ts`), and multi-transport sync (`transport.ts`).
+ * Screens never import this file: they call `useBreakerSync()`.
  */
 
+import type { DexieOptions } from 'dexie';
 import {
   useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from 'react';
 import {
   DEFAULT_EMERGENCY_ASSETS,
+  PACKET_BYTE_LENGTH,
   WARSAW_MCZK_INSTANCE,
   type AdministrativeInstance,
   type BreakerEvent,
@@ -47,6 +49,7 @@ import type {
   IngestRadioResult,
   ReportNodeStatusParams,
   RequestResourceParams,
+  SyncTelemetry,
 } from './breakerSync.types.ts';
 import { observeHlc, tickHlc } from './crdt.ts';
 import {
@@ -65,8 +68,10 @@ import { parseQrPayload, parseRadioCode } from './qr.ts';
 import {
   createSyncTransport,
   openRouteDb,
+  type BroadcastChannelLike,
   type RouteName,
   type SyncTransportManager,
+  type WebSocketLike,
 } from './transport.ts';
 
 /* ============================================================================
@@ -75,8 +80,12 @@ import {
 
 const routeDbCache = new Map<RouteName, BreakerDexieDb>();
 
+export function roleToRoute(role: BreakerRole): RouteName {
+  return role === 'HQ' ? 'hq' : 'field';
+}
+
 export function getRouteDb(role: BreakerRole): BreakerDexieDb {
-  const route: RouteName = role === 'HQ' ? 'hq' : 'field';
+  const route = roleToRoute(role);
   let db = routeDbCache.get(route);
   if (!db) {
     db = openRouteDb(route);
@@ -86,17 +95,71 @@ export function getRouteDb(role: BreakerRole): BreakerDexieDb {
 }
 
 /* ============================================================================
+ * Air-gap / direct remote telemetry overlay
+ * ========================================================================== */
+
+interface DirectRemoteTelemetry {
+  readonly lastSyncedByteCount: number;
+  readonly lastTransportUsed: TransportChannel | null;
+  readonly lastSyncAtMs: number | null;
+  readonly totalReceivedBytes: number;
+  readonly seq: number;
+}
+
+const EMPTY_DIRECT_TELEMETRY: DirectRemoteTelemetry = {
+  lastSyncedByteCount: 0,
+  lastTransportUsed: null,
+  lastSyncAtMs: null,
+  totalReceivedBytes: 0,
+  seq: 0,
+};
+
+function mergeTelemetry(
+  base: SyncTelemetry,
+  transportSeq: number,
+  direct: DirectRemoteTelemetry
+): SyncTelemetry {
+  if (direct.totalReceivedBytes === 0 && direct.seq === 0) {
+    return base;
+  }
+  const directIsLatest = direct.seq > transportSeq && direct.lastTransportUsed !== null;
+  return {
+    ...base,
+    lastSyncedByteCount: directIsLatest
+      ? direct.lastSyncedByteCount
+      : base.lastSyncedByteCount,
+    lastTransportUsed: directIsLatest
+      ? direct.lastTransportUsed
+      : base.lastTransportUsed,
+    lastSyncAtMs: directIsLatest ? direct.lastSyncAtMs : base.lastSyncAtMs,
+    totalReceivedBytes: base.totalReceivedBytes + direct.totalReceivedBytes,
+  };
+}
+
+/* ============================================================================
  * React Hook
  * ========================================================================== */
 
 export interface DexieBreakerSyncOptions {
   readonly role?: BreakerRole;
   readonly db?: BreakerDexieDb;
+  /** Custom IndexedDB factory/key-range (used to isolate route DBs in tests). */
+  readonly dbOptions?: DexieOptions;
   readonly transport?: SyncTransportManager;
   readonly relayUrl?: string | null;
   readonly simulatedOffline?: boolean;
+  readonly channelName?: string;
+  readonly createBroadcastChannel?: ((name: string) => BroadcastChannelLike) | null;
+  readonly createWebSocket?: (url: string) => WebSocketLike;
+  readonly fetch?: typeof fetch;
+  readonly now?: () => number;
   readonly assets?: readonly EmergencyAsset[];
   readonly horizonMinutes?: number;
+}
+
+interface ManagedTransportEntry {
+  instance: SyncTransportManager;
+  stopped: boolean;
 }
 
 export function useDexieBreakerSync(
@@ -105,14 +168,27 @@ export function useDexieBreakerSync(
   const role = options.role ?? 'HQ';
   const assets = options.assets ?? DEFAULT_EMERGENCY_ASSETS;
   const horizonMinutes = options.horizonMinutes ?? DEFAULT_HORIZON_MINUTES;
+  const now = options.now ?? Date.now;
 
   const scrubberMinute = useUiStore((s) => s.scrubberMinute);
   const selectedZone = useUiStore((s) => s.selectedZone);
   const activeCrewId = useUiStore((s) => s.activeCrewId);
 
+  // When custom `dbOptions` are given (and no explicit `db`), open a dedicated per-route handle.
+  const ownedCustomDb = useMemo(() => {
+    if (options.db || !options.dbOptions) return null;
+    return openRouteDb(roleToRoute(role), options.dbOptions);
+  }, [options.db, options.dbOptions, role]);
+
+  useEffect(() => {
+    return () => {
+      ownedCustomDb?.close();
+    };
+  }, [ownedCustomDb]);
+
   const db = useMemo(
-    () => options.db ?? getRouteDb(role),
-    [options.db, role]
+    () => options.db ?? ownedCustomDb ?? getRouteDb(role),
+    [options.db, ownedCustomDb, role]
   );
 
   const hlcRef = useRef<HybridLogicalClock | null>(null);
@@ -121,7 +197,20 @@ export function useDexieBreakerSync(
   const defaultActorRef = useRef<number>(defaultActorId);
   defaultActorRef.current = defaultActorId;
 
+  const nowRef = useRef(now);
+  nowRef.current = now;
+
   const transportRef = useRef<SyncTransportManager | null>(null);
+  const syncSeqRef = useRef(0);
+  const transportBytesRef = useRef<{ sent: number; received: number; seq: number }>({
+    sent: 0,
+    received: 0,
+    seq: 0,
+  });
+
+  const [directTelemetry, setDirectTelemetry] = useState<DirectRemoteTelemetry>(
+    EMPTY_DIRECT_TELEMETRY
+  );
 
   const [dbSnapshot, setDbSnapshot] = useState<{
     readonly instance: AdministrativeInstance;
@@ -148,11 +237,28 @@ export function useDexieBreakerSync(
       getUnsyncedPackets(db),
     ]);
     if (!mountedRef.current) return;
-    // After a reload the clock is empty: seed it so new local events sort after the stored log.
+
     const latest = nextEvents[nextEvents.length - 1];
-    if (hlcRef.current === null && latest) {
-      hlcRef.current = observeHlc(null, latest.hlc, Date.now(), defaultActorRef.current);
+    if (nextEvents.length === 0) {
+      // Cross-tab RESET emptied the log: clear drifted HLC and air-gap telemetry too.
+      hlcRef.current = null;
+      if (transportRef.current?.getSnapshot().lastSyncAtMs === null) {
+        setDirectTelemetry((prev) =>
+          prev.seq === 0 && prev.totalReceivedBytes === 0
+            ? prev
+            : EMPTY_DIRECT_TELEMETRY
+        );
+      }
+    } else if (hlcRef.current === null && latest) {
+      // After a reload the clock is empty: seed it so new local events sort after the stored log.
+      hlcRef.current = observeHlc(
+        null,
+        latest.hlc,
+        nowRef.current(),
+        defaultActorRef.current
+      );
     }
+
     setDbSnapshot({
       instance: nextInstance,
       events: nextEvents,
@@ -160,19 +266,22 @@ export function useDexieBreakerSync(
     });
   }, [db]);
 
-  const ingestEvents = useCallback(
+  const ingestInternal = useCallback(
     async (
       input: ReadonlyArray<Uint8Array | BreakerEvent>,
       via: TransportChannel = 'LOCAL_ORIGIN',
-      appendOpts?: { readonly enqueueOutbox?: boolean }
+      appendOpts?: {
+        readonly enqueueOutbox?: boolean;
+        readonly fromTransport?: boolean;
+      }
     ): Promise<AppendResult> => {
+      const nowMs = nowRef.current();
       const result = await appendEvents(
         input,
-        { via, enqueueOutbox: appendOpts?.enqueueOutbox },
+        { via, enqueueOutbox: appendOpts?.enqueueOutbox, nowMs },
         db
       );
 
-      const nowMs = Date.now();
       for (const ev of result.inserted) {
         hlcRef.current = observeHlc(
           hlcRef.current,
@@ -180,6 +289,25 @@ export function useDexieBreakerSync(
           nowMs,
           defaultActorRef.current
         );
+      }
+
+      // Direct non-local ingests (QR_AIRGAP, RADIO_VOICE_CODE, etc.) update telemetry just like memoryBreakerSync.
+      if (
+        !appendOpts?.fromTransport &&
+        via !== 'LOCAL_ORIGIN' &&
+        result.inserted.length > 0
+      ) {
+        const receivedBytes = result.inserted.length * PACKET_BYTE_LENGTH;
+        const seq = ++syncSeqRef.current;
+        if (mountedRef.current) {
+          setDirectTelemetry((prev) => ({
+            lastSyncedByteCount: receivedBytes,
+            lastTransportUsed: via,
+            lastSyncAtMs: nowMs,
+            totalReceivedBytes: prev.totalReceivedBytes + receivedBytes,
+            seq,
+          }));
+        }
       }
 
       const shouldFlush =
@@ -194,49 +322,141 @@ export function useDexieBreakerSync(
     [db, refreshFromDb]
   );
 
-  // Create or adopt the transport manager.
-  const ownTransport = useMemo(() => {
-    if (options.transport) return null;
+  const ingestEvents: BreakerSyncActions['ingestEvents'] = useCallback(
+    (input, via = 'LOCAL_ORIGIN', appendOpts) =>
+      ingestInternal(input, via, { enqueueOutbox: appendOpts?.enqueueOutbox }),
+    [ingestInternal]
+  );
+
+  const buildOwnTransport = useCallback((): SyncTransportManager => {
     return createSyncTransport({
       db,
       role,
       relayUrl: options.relayUrl ?? null,
       simulatedOffline: options.simulatedOffline ?? false,
+      channelName: options.channelName,
+      createBroadcastChannel: options.createBroadcastChannel,
+      createWebSocket: options.createWebSocket,
+      fetch: options.fetch,
+      now: options.now,
       ingest: (frames, via) =>
-        ingestEvents([frames], via, { enqueueOutbox: false }),
+        ingestInternal([frames], via, {
+          enqueueOutbox: false,
+          fromTransport: true,
+        }),
     });
   }, [
-    options.transport,
     db,
     role,
     options.relayUrl,
     options.simulatedOffline,
-    ingestEvents,
+    options.channelName,
+    options.createBroadcastChannel,
+    options.createWebSocket,
+    options.fetch,
+    options.now,
+    ingestInternal,
   ]);
 
-  const transport = options.transport ?? ownTransport!;
-  transportRef.current = transport;
+  // StrictMode-safe managed transport: if an earlier effect cleanup stopped the instance,
+  // the remount creates a fresh one instead of racing `start()` against a pending `stop()`.
+  const managedRef = useRef<{
+    factory: () => SyncTransportManager;
+    entry: ManagedTransportEntry;
+  } | null>(null);
+
+  if (!options.transport) {
+    if (
+      managedRef.current === null ||
+      managedRef.current.factory !== buildOwnTransport ||
+      managedRef.current.entry.stopped
+    ) {
+      managedRef.current = {
+        factory: buildOwnTransport,
+        entry: { instance: buildOwnTransport(), stopped: false },
+      };
+    }
+  }
+
+  const initialTransport = options.transport ?? managedRef.current!.entry.instance;
+  transportRef.current = initialTransport;
+
+  const [baseTelemetry, setBaseTelemetry] = useState<SyncTelemetry>(() =>
+    initialTransport.getSnapshot()
+  );
 
   useEffect(() => {
-    void refreshFromDb();
-    const unsub = transport.subscribe(() => {
-      void refreshFromDb();
-    });
-    if (ownTransport) {
-      void ownTransport.start();
+    let activeTransport: SyncTransportManager;
+    let managedEntry: ManagedTransportEntry | null = null;
+
+    if (options.transport) {
+      activeTransport = options.transport;
+    } else {
+      if (
+        managedRef.current === null ||
+        managedRef.current.factory !== buildOwnTransport ||
+        managedRef.current.entry.stopped
+      ) {
+        managedRef.current = {
+          factory: buildOwnTransport,
+          entry: { instance: buildOwnTransport(), stopped: false },
+        };
+      }
+      managedEntry = managedRef.current.entry;
+      activeTransport = managedEntry.instance;
     }
-    return () => {
-      unsub();
-      if (ownTransport) {
-        ownTransport.stop();
+
+    transportRef.current = activeTransport;
+
+    const syncTelemetryFromTransport = () => {
+      const snap = activeTransport.getSnapshot();
+      const prev = transportBytesRef.current;
+      if (snap.totalSentBytes === 0 && snap.totalReceivedBytes === 0 && snap.lastSyncAtMs === null) {
+        transportBytesRef.current = { sent: 0, received: 0, seq: 0 };
+      } else if (
+        snap.totalSentBytes > prev.sent ||
+        snap.totalReceivedBytes > prev.received
+      ) {
+        transportBytesRef.current = {
+          sent: snap.totalSentBytes,
+          received: snap.totalReceivedBytes,
+          seq: ++syncSeqRef.current,
+        };
+      }
+      if (mountedRef.current) {
+        setBaseTelemetry(snap);
       }
     };
-  }, [ownTransport, transport, refreshFromDb]);
 
-  const telemetry = useSyncExternalStore(
-    transport.subscribe,
-    transport.getSnapshot,
-    transport.getSnapshot
+    syncTelemetryFromTransport();
+    void refreshFromDb();
+
+    const unsub = activeTransport.subscribe(() => {
+      syncTelemetryFromTransport();
+      void refreshFromDb();
+    });
+
+    if (managedEntry !== null) {
+      void activeTransport.start();
+    }
+
+    return () => {
+      unsub();
+      if (managedEntry !== null) {
+        managedEntry.stopped = true;
+        activeTransport.stop();
+      }
+    };
+  }, [options.transport, buildOwnTransport, refreshFromDb]);
+
+  const telemetry = useMemo(
+    () =>
+      mergeTelemetry(
+        baseTelemetry,
+        transportBytesRef.current.seq,
+        directTelemetry
+      ),
+    [baseTelemetry, directTelemetry]
   );
 
   const { instance, events, outboxEvents } = dbSnapshot;
@@ -262,7 +482,7 @@ export function useDexieBreakerSync(
   reconciledRef.current = derived.reconciledStates;
 
   const nextHlc = useCallback((actorId: number): HybridLogicalClock => {
-    const next = tickHlc(hlcRef.current, Date.now(), actorId);
+    const next = tickHlc(hlcRef.current, nowRef.current(), actorId);
     hlcRef.current = next;
     return next;
   }, []);
@@ -271,33 +491,48 @@ export function useDexieBreakerSync(
     async (params: ReportNodeStatusParams): Promise<BreakerEvent> => {
       const node = findNode(instanceRef.current, params.nodeId);
       const actorId = params.actorId ?? defaultActorRef.current;
-      const encoded = buildReportEvent(params, node, reconciledRef.current, nextHlc(actorId));
-      await ingestEvents([encoded.bytes], 'LOCAL_ORIGIN');
+      const encoded = buildReportEvent(
+        params,
+        node,
+        reconciledRef.current,
+        nextHlc(actorId)
+      );
+      await ingestInternal([encoded.bytes], 'LOCAL_ORIGIN');
       return encoded.event;
     },
-    [ingestEvents, nextHlc]
+    [ingestInternal, nextHlc]
   );
 
   const requestResource = useCallback(
     async (params: RequestResourceParams): Promise<BreakerEvent> => {
       const node = findNode(instanceRef.current, params.nodeId);
       const actorId = params.actorId ?? defaultActorRef.current;
-      const encoded = buildRequestEvent(params, node, reconciledRef.current, nextHlc(actorId));
-      await ingestEvents([encoded.bytes], 'LOCAL_ORIGIN');
+      const encoded = buildRequestEvent(
+        params,
+        node,
+        reconciledRef.current,
+        nextHlc(actorId)
+      );
+      await ingestInternal([encoded.bytes], 'LOCAL_ORIGIN');
       return encoded.event;
     },
-    [ingestEvents, nextHlc]
+    [ingestInternal, nextHlc]
   );
 
   // A double click arrives before the first dispatch is stored; it must share that dispatch.
-  const dispatchingRef = useRef<{ plan: InterventionPlan; done: Promise<readonly BreakerEvent[]> } | null>(null);
+  const dispatchingRef = useRef<{
+    plan: InterventionPlan;
+    done: Promise<readonly BreakerEvent[]>;
+  } | null>(null);
 
   const dispatchPlan = useCallback(
     (
       plan: InterventionPlan,
       actorId: number = HQ_ACTOR_ID
     ): Promise<readonly BreakerEvent[]> => {
-      if (dispatchingRef.current?.plan === plan) return dispatchingRef.current.done;
+      if (dispatchingRef.current?.plan === plan) {
+        return dispatchingRef.current.done;
+      }
       const done = (async () => {
         const encoded = buildDispatchEvents({
           plan,
@@ -307,7 +542,10 @@ export function useDexieBreakerSync(
           nextHlc: () => nextHlc(actorId),
         });
         if (encoded.length > 0) {
-          await ingestEvents(encoded.map((e) => e.bytes), 'LOCAL_ORIGIN');
+          await ingestInternal(
+            encoded.map((e) => e.bytes),
+            'LOCAL_ORIGIN'
+          );
         }
         return encoded.map((e) => e.event);
       })().finally(() => {
@@ -316,7 +554,7 @@ export function useDexieBreakerSync(
       dispatchingRef.current = { plan, done };
       return done;
     },
-    [assets, ingestEvents, nextHlc]
+    [assets, ingestInternal, nextHlc]
   );
 
   const resolveConflict = useCallback(
@@ -325,25 +563,30 @@ export function useDexieBreakerSync(
       chosenEventId: string,
       actorId: number = HQ_ACTOR_ID
     ): Promise<readonly BreakerEvent[]> => {
-      const chain = buildResolveEvents(reconciledRef.current, nodeId, chosenEventId, nextHlc(actorId));
+      const chain = buildResolveEvents(
+        reconciledRef.current,
+        nodeId,
+        chosenEventId,
+        nextHlc(actorId)
+      );
       const last = chain[chain.length - 1];
       if (last) {
         hlcRef.current = last.event.hlc;
       }
-      await ingestEvents(
+      await ingestInternal(
         chain.map((c) => c.bytes),
         'LOCAL_ORIGIN'
       );
       return chain.map((c) => c.event);
     },
-    [ingestEvents, nextHlc]
+    [ingestInternal, nextHlc]
   );
 
   const ingestQrPayload = useCallback(
     async (rawQrPayload: string): Promise<IngestQrResult> => {
       const parsed = parseQrPayload(rawQrPayload);
       if (!parsed.ok) return parsed;
-      const appendResult = await ingestEvents(parsed.events, 'QR_AIRGAP', {
+      const appendResult = await ingestInternal(parsed.events, 'QR_AIRGAP', {
         enqueueOutbox: false,
       });
       return {
@@ -353,7 +596,7 @@ export function useDexieBreakerSync(
         appendResult,
       };
     },
-    [ingestEvents]
+    [ingestInternal]
   );
 
   const ingestRadioCode = useCallback(
@@ -365,9 +608,10 @@ export function useDexieBreakerSync(
       const parsed = parseRadioCode(rawCode, {
         actorId,
         nodes: instanceRef.current.nodes,
+        nowMs: nowRef.current(),
       });
       if (!parsed.ok) return parsed;
-      const appendResult = await ingestEvents(
+      const appendResult = await ingestInternal(
         [parsed.event],
         'RADIO_VOICE_CODE',
         { enqueueOutbox: false }
@@ -379,30 +623,54 @@ export function useDexieBreakerSync(
         appendResult,
       };
     },
-    [ingestEvents]
+    [ingestInternal]
   );
 
-  const setSimulatedOffline = useCallback(
-    (offline: boolean) => {
-      transport.setSimulatedOffline(offline);
-    },
-    [transport]
-  );
+  const setSimulatedOffline = useCallback((offline: boolean) => {
+    transportRef.current?.setSimulatedOffline(offline);
+  }, []);
 
-  const trigger2gBlip = useCallback(
-    (durationMs?: number) => transport.triggerTwoSecond2gBlip(durationMs),
-    [transport]
-  );
+  const trigger2gBlip = useCallback((durationMs?: number) => {
+    const active = transportRef.current;
+    if (!active) {
+      return Promise.resolve({ sentBytes: 0, receivedBytes: 0, transportsUsed: [] });
+    }
+    return active.triggerTwoSecond2gBlip(durationMs);
+  }, []);
 
   const resetDemo = useCallback(async () => {
     hlcRef.current = null;
-    // If caller injected a custom DB (e.g. unit test), reset that DB; otherwise wipe both route DBs.
-    const dbs = options.db ? [options.db] : undefined;
-    const res = await transport.resetDemo(dbs);
+    transportBytesRef.current = { sent: 0, received: 0, seq: 0 };
+    if (mountedRef.current) {
+      setDirectTelemetry(EMPTY_DIRECT_TELEMETRY);
+    }
+
+    const active = transportRef.current;
+    let res = { relayReset: false };
+
+    if (active) {
+      if (options.db) {
+        res = await active.resetDemo([options.db]);
+      } else if (options.dbOptions) {
+        // Custom IDBFactory (NOTES §6.1 in multi-route tests): wipe both breaker-hq and breaker-field.
+        const otherRoute: RouteName = role === 'HQ' ? 'field' : 'hq';
+        const siblingDb = openRouteDb(otherRoute, options.dbOptions);
+        try {
+          res = await active.resetDemo([db, siblingDb]);
+        } finally {
+          siblingDb.close();
+        }
+      } else {
+        res = await active.resetDemo();
+      }
+    } else {
+      await resetDemoEvents(db);
+    }
+
     useUiStore.getState().resetUi();
     await refreshFromDb();
     return res;
-  }, [options.db, transport, refreshFromDb]);
+  }, [options.db, options.dbOptions, role, db, refreshFromDb]);
 
   const importTopologyJson = useCallback(
     async (rawJson: string): Promise<TopologyParseResult> => {
@@ -410,7 +678,14 @@ export function useDexieBreakerSync(
       if (result.ok) {
         // NOTES §6.2: wipe stale events so old nodeNumericIds cannot collide with new topology
         hlcRef.current = null;
+        if (mountedRef.current) {
+          setDirectTelemetry(EMPTY_DIRECT_TELEMETRY);
+        }
         await resetDemoEvents(db);
+        // Refresh transport outbox counters (outboxEventCount -> 0, outboxByteLength -> 0)
+        if (transportRef.current) {
+          await transportRef.current.flush();
+        }
         await refreshFromDb();
       }
       return result;
@@ -419,14 +694,19 @@ export function useDexieBreakerSync(
   );
 
   const markOutboxSynced = useCallback(async () => {
-    await transport.whenIdle(); // let a flush or acknowledgement in progress finish first
+    const active = transportRef.current;
+    if (active) {
+      await active.whenIdle(); // let a flush or acknowledgement in progress finish first
+    }
     const { eventIds } = await getUnsyncedPackets(db);
     const cleared = await markSynced(eventIds, db);
     // `flush` re-reads the outbox, which refreshes the `N × 28 B` counters in telemetry.
-    await transport.flush();
+    if (active) {
+      await active.flush();
+    }
     await refreshFromDb();
     return cleared;
-  }, [db, transport, refreshFromDb]);
+  }, [db, refreshFromDb]);
 
   const actions = useMemo<BreakerSyncActions>(
     () => ({
@@ -466,6 +746,8 @@ export function useDexieBreakerSync(
   );
 }
 
-export function createDexieBreakerSync(options: DexieBreakerSyncOptions = {}): BreakerSyncImplementation {
+export function createDexieBreakerSync(
+  options: DexieBreakerSyncOptions = {}
+): BreakerSyncImplementation {
   return { kind: 'dexie', useSync: () => useDexieBreakerSync(options) };
 }
