@@ -1,6 +1,7 @@
 import { afterAll, afterEach, describe, expect, test } from 'bun:test';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
+import { createElement } from 'react';
 import {
   DEFAULT_EMERGENCY_ASSETS,
   DEMO_EVENT_1_GPZ_DOWN,
@@ -20,9 +21,10 @@ const rtl = await import('@testing-library/react');
 const { useUiStore, MAX_SCRUBBER_MINUTE, PLAYBACK_TICK_MS } = await import(
   '../../store/useUiStore.ts'
 );
-const { deriveBreakerState, useBreakerSync } = await import(
-  '../useBreakerSync.ts'
-);
+const { deriveBreakerState } = await import('../breakerCore.ts');
+const { createDexieBreakerSync, useDexieBreakerSync } = await import('../dexieBreakerSync.ts');
+const { BreakerSyncProvider } = await import('../BreakerSyncProvider.tsx');
+const { useBreakerSync } = await import('../useBreakerSync.ts');
 
 let dbCounter = 0;
 const openDbs: BreakerDexieDb[] = [];
@@ -180,7 +182,51 @@ describe('deriveBreakerState — Pure Derivation & Performance (<10 ms)', () => 
   });
 });
 
-describe('useBreakerSync — Headless Hook Lifecycle & T15 Handoffs', () => {
+describe('BreakerSync seam over the Dexie implementation (T10a)', () => {
+  test('the provider serves useBreakerSync(); markOutboxSynced empties the offline outbox', async () => {
+    const db = createTestDb();
+    const transport = createSyncTransport({
+      db,
+      role: 'FIELD',
+      relayUrl: null,
+      simulatedOffline: true,
+      createBroadcastChannel: null,
+    });
+    await transport.start();
+    const implementation = createDexieBreakerSync({ role: 'FIELD', db, transport });
+    expect(implementation.kind).toBe('dexie');
+
+    const { result, unmount } = rtl.renderHook(() => useBreakerSync(), {
+      wrapper: ({ children }) => createElement(BreakerSyncProvider, { implementation, children }),
+    });
+
+    await rtl.act(async () => {
+      await result.current.actions.reportNodeStatus({ nodeId: 'gpz-praga-polnoc', status: 'DOWN', bufferMinutes: 0 });
+    });
+    await rtl.waitFor(() => {
+      expect(result.current.outboxEvents).toHaveLength(1);
+      expect(result.current.telemetry.outboxEventCount).toBe(1);
+    });
+
+    // Checking a topology file changes nothing.
+    expect(result.current.actions.validateTopologyJson('{bad json').ok).toBe(false);
+    expect(result.current.actions.validateTopologyJson(JSON.stringify(WARSAW_MCZK_INSTANCE)).ok).toBe(true);
+
+    await rtl.act(async () => {
+      expect(await result.current.actions.markOutboxSynced()).toBe(1);
+    });
+    await rtl.waitFor(() => {
+      expect(result.current.outboxEvents).toHaveLength(0);
+      expect(result.current.telemetry.outboxEventCount).toBe(0);
+    });
+    expect(result.current.events).toHaveLength(1);
+
+    unmount();
+    transport.stop();
+  });
+});
+
+describe('useDexieBreakerSync — Hook Lifecycle & T15 Handoffs', () => {
   test('reportNodeStatus -> simulationResult & optimalPlan -> dispatchPlan -> resetDemo', async () => {
     const db = createTestDb();
     const transport = createSyncTransport({
@@ -192,7 +238,7 @@ describe('useBreakerSync — Headless Hook Lifecycle & T15 Handoffs', () => {
     await transport.start();
 
     const { result, unmount } = rtl.renderHook(() =>
-      useBreakerSync({ role: 'HQ', db, transport })
+      useDexieBreakerSync({ role: 'HQ', db, transport })
     );
 
     // Wait for initial nominal baseline
@@ -270,7 +316,7 @@ describe('useBreakerSync — Headless Hook Lifecycle & T15 Handoffs', () => {
       await transport.start();
 
       const { result, unmount } = rtl.renderHook(() =>
-        useBreakerSync({ role: 'HQ', db, transport })
+        useDexieBreakerSync({ role: 'HQ', db, transport })
       );
 
       // Seed GPZ DOWN + Patrol #103 optimistic 40m report
@@ -352,7 +398,7 @@ describe('useBreakerSync — Headless Hook Lifecycle & T15 Handoffs', () => {
     await transport.start();
 
     const { result, unmount } = rtl.renderHook(() =>
-      useBreakerSync({ role: 'HQ', db, transport })
+      useDexieBreakerSync({ role: 'HQ', db, transport })
     );
 
     await rtl.act(async () => {
@@ -411,7 +457,7 @@ describe('useBreakerSync — Headless Hook Lifecycle & T15 Handoffs', () => {
     await transport.start();
 
     const { result, unmount } = rtl.renderHook(() =>
-      useBreakerSync({ role: 'FIELD', db, transport })
+      useDexieBreakerSync({ role: 'FIELD', db, transport })
     );
 
     await rtl.act(async () => {
