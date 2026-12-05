@@ -15,32 +15,32 @@
 | Item | Status | Where |
 | :--- | :--- | :--- |
 | 1.1 Radio `G` → `CRITICAL` | **FIXED** `a7c5769`. Worse than predicted: on the radio path the cascade engine did not rescue the pump after `ZADYSPOJ` (hospital stayed `T+47m`) while the solver claimed it saved it. `cascade.ts` now restores a `BACKUP`/`CRITICAL` node whose buffer runs out before an applicable asset's ETA exactly like `DOWN` (matches `solver.ts`'s late-placement model; covers field `BACKUP 0m` too), and radio `G` decodes to `DOWN`. | `src/engine/cascade.ts`, `contracts/wireCodec.ts` |
-| 1.2 Radio reports are new leaves | **HANDED OFF** → `T10` (keep `parentHash: 0`), `T12` (collapse identical leaves) | `docs/TASKS.md` |
-| 1.3 Dispatch does not calm the cascade | **HANDED OFF** → `T10` (+ extra Done-When), `T14` | `docs/TASKS.md` |
-| 1.4 Pass assets to the reconciler | **HANDED OFF** → `T10` | `docs/TASKS.md` |
-| 1.5 HTTPS for the phone | **FIXED** `7a871df` — self-signed HTTPS on all interfaces for `dev`/`preview`; relay `wss://` via `BREAKER_TLS_CERT`/`BREAKER_TLS_KEY`. Rehearsal → `T14`; pre-stage step 0 in `docs/DEMO.md`. | `vite.config.ts`, `server/relay.ts` |
+| 1.2 Radio reports are new leaves | **FIXED** `2ea6c51` (`T10a`), `e3ec3f0` (`T10b`), `896c12c` (`T12b`) — `ingestRadioCode` keeps `parentHash: 0`; `ConflictDrawer` collapses identical `(status, buffer, request)` leaves into one card | `src/sync/memoryBreakerSync.ts`, `src/sync/dexieBreakerSync.ts`, `src/hq/ConflictDrawer.tsx` |
+| 1.3 Dispatch does not calm the cascade | **FIXED** `2ea6c51` (`T10a`), `e3ec3f0` (`T10b`), `ec19b4e` (`T14`) — `buildDispatchedPlacements` feeds committed assets into `simulateCascade`; verified end-to-end on both QR and VHF paths in `demoFlow.test.ts` | `src/sync/breakerCore.ts`, `src/__tests__/demoFlow.test.ts` |
+| 1.4 Pass assets to the reconciler | **FIXED** `2ea6c51` (`T10a`) — `deriveBreakerState` passes `DEFAULT_EMERGENCY_ASSETS` as the 3rd arg of `reconcileEventLog` | `src/sync/breakerCore.ts` |
+| 1.5 HTTPS for the phone | **FIXED** `7a871df` + `T14` — self-signed HTTPS on all interfaces for `dev`/`preview`; relay `wss://` via `BREAKER_TLS_CERT`/`BREAKER_TLS_KEY`; exact phone setup steps documented in `README.md` and `docs/DEMO.md` | `vite.config.ts`, `server/relay.ts`, `README.md` |
 | 2.1–2.5 Contract comments | **FIXED** `57da39c` (comments only, no type changes) | `contracts/api.ts` |
 | 2.6 Spike reconciler vs SPEC | **FIXED** `57da39c` (independent bounds; spike output unchanged) | `scripts/spike.ts` |
 | 2.7 `EDGE_OVERRIDE` from the wire | **FIXED** `57da39c` — documented as out of scope | `contracts/api.ts` |
 | 3.1 Typecheck coverage | **FIXED** — `server/` by `T06`; `scripts/` + `contracts/` by `tsconfig.scripts.json` in `918d9bb` | `tsconfig*.json` |
 | 3.2 `noUncheckedIndexedAccess` rebases | **FIXED** — all Wave 1 branches merged green under the flag | — |
 | 3.3 / 3.4 Test conventions, `public/` race | **FIXED** `918d9bb` — documented in `AGENTS.md`. Also found: `AGENTS.md` and the `TASKS.md` protocol prescribed `tsc --noEmit`, which checks nothing; now `bun run typecheck` (+ `pipefail` advice). | `AGENTS.md`, `docs/TASKS.md` |
-| 3.5 App placeholders | **HANDED OFF** → `T12`, `T13` + `src/App.tsx` owner | `docs/TASKS.md` |
-| 3.6 Deleted `DESIGN.md` references | **FIXED** `918d9bb` — repointed to `src/index.css` + `git show 053a0ed^:docs/DESIGN.md` | `AGENTS.md`, `docs/TASKS.md` |
-| 4.1–4.3 Doc drift | **FIXED** `2647233` | `TECH_STACK.md`, `docs/ARCHITECTURE.md` |
+| 3.5 App placeholders | **FIXED** `f02ea54` (`HQPage`), `2a18438` (`T14`) — `App.tsx` renders real `HQPage`, `FieldPage`, and `/field/node/:id`; `HQPage.tsx` mounts real `WarsawMap`, overlays, and `ChaosToolbar`; `shell.test.tsx` updated | `src/App.tsx`, `src/hq/HQPage.tsx`, `src/__tests__/shell.test.tsx` |
+| 3.6 Deleted `DESIGN.md` references | **FIXED** `918d9bb` + `T14` — repointed to `design/README.md`, `design/tokens.css`, `src/styles/brk-tokens.css` | `AGENTS.md`, `docs/TASKS.md` |
+| 4.1–4.3 Doc drift | **FIXED** `2647233` + `T14` — `docs/FRONTEND_GUIDE.md`, `docs/TASKS.md`, `docs/ARCHITECTURE.md` aligned to final Wave 3 code | `TECH_STACK.md`, `docs/` |
 | 4.4 Reset budget | **FIXED** `2647233` — `SPEC.md` AC-12 now `<50 ms` | `docs/SPEC.md` |
-| 4.5 `ingestEvents` funnel | **HANDED OFF** → `T10` | `docs/TASKS.md` |
+| 4.5 `ingestEvents` funnel | **FIXED** `2ea6c51` (`T10a`), `e3ec3f0` (`T10b`) — every transport (WebSocket, BroadcastChannel, QR, radio) funnels through `ingestEvents` | `src/sync/memoryBreakerSync.ts`, `src/sync/dexieBreakerSync.ts` |
 | 5 Housekeeping | **FIXED** — merged branches and worktrees removed | — |
-| 6.1 Shared IndexedDB | **HANDED OFF** → `T08`, `T10` | `docs/TASKS.md` |
-| 6.2 Topology import keeps events | **HANDED OFF** → `T10` (recommended: reset the log) | `docs/TASKS.md` |
-| 7.1 ODbL attribution | **HANDED OFF** → `T11` (map corner), `T14` (README) | `docs/TASKS.md` |
+| 6.1 Shared IndexedDB | **FIXED** `e3ec3f0` (`T10b`), verified in `ec19b4e` (`T14`) — separate `breaker-hq` and `breaker-field` databases; `resetDemo` wipes both | `src/sync/dexieBreakerSync.ts`, `src/sync/transport.ts` |
+| 6.2 Topology import keeps events | **FIXED** `2ea6c51` (`T10a`), `e3ec3f0` (`T10b`) — `importTopologyJson` resets stale events after activating a validated topology | `src/sync/dexieBreakerSync.ts`, `src/sync/memoryBreakerSync.ts` |
+| 7.1 ODbL attribution | **FIXED** `ce0e08b` (`T11`), `T14` — `© OpenStreetMap contributors (ODbL)` rendered on `/hq` map and credited in `README.md` | `src/hq/WarsawMap.tsx`, `README.md` |
 | 7.2 Basemap regeneration | **FIXED** — script now typechecked by `bun run typecheck` (`918d9bb`); the manual `tsc` command in §7.2 is obsolete | — |
 | 7.3 `szpital-kopernika` coordinates | **FIXED (verified, no change)** — OSM: "Warszawski Szpital dla Dzieci", ul. Mikołaja Kopernika, 138 m from the seeded point; the name refers to the street. (`szpital-praski-dializy` is ~430 m north of its OSM position, same bank — harmless.) | — |
-| 8 Mentor critique | **HANDED OFF** → `T10`, `T12` (already in their specs) | `docs/TASKS.md` |
+| 8 Mentor critique | **FIXED** `2ea6c51` (`T10a`), `f02ea54` (`T12a`), `896c12c` (`T12b`) — `catalogBaselineResult` drives `DriftBadge` (`Plan stat.: 65m (-18m)`) in `TriageRail` and `ConflictDrawer` | `src/sync/breakerCore.ts`, `src/hq/TriageRail.tsx`, `src/hq/ConflictDrawer.tsx` |
 | **N1** `DEMO.md` promised `86%` (solver: `58.7%`) and rescued `POZ Jagiellońska`/`Schron SP 50` (only delayed) | **FIXED** `2647233` — Act III narrates the computed values (`58.7% · 82,700 OSÓB · 2 SZPITALE`); `stabilization.test.ts` fails if narration and engine/solver ever diverge | `docs/DEMO.md` |
-| **N2** Rescued nodes report `statusAtScrubber: 'BACKUP'` | **HANDED OFF** → `T11` (paint cyan `RESCUED`) | `docs/TASKS.md` |
-| **N3** `urgencyQueue` starts with the DOWN GPZ at `T+0` | **HANDED OFF** → `T12` (separate DOWN strip) | `docs/TASKS.md` |
-| **N4** `rescuedByIntervention` is also `true` for merely delayed nodes | **HANDED OFF** → `T11` (`SAVED` only when `failsAtMinute === null`) | `docs/TASKS.md` |
+| **N2** Rescued nodes report `statusAtScrubber: 'BACKUP'` | **FIXED** `ce0e08b` (`T11`) — `mapModel.ts` paints rescued nodes cyan (`rescued`), not amber | `src/hq/map/mapModel.ts` |
+| **N3** `urgencyQueue` starts with the DOWN GPZ at `T+0` | **FIXED** `f02ea54` (`T12a`) — `TriageRail` renders already-DOWN roots in `FailedStrip` (`PADŁO`) separate from future countdowns | `src/hq/TriageRail.tsx` |
+| **N4** `rescuedByIntervention` is also `true` for merely delayed nodes | **FIXED** `ce0e08b` (`T11`) — `SAVED`/`6h+` cyan state shown only when `rescuedByIntervention && failsAtMinute === null`; delayed nodes keep updated countdowns (`T+95m`, `T+120m`) | `src/hq/map/mapModel.ts` |
 
 ---
 
@@ -200,5 +200,16 @@ Behaviour is implemented and tested in `src/sync/crdt.ts`. The contract comments
 | 9.1 | **[DEMO RISK] Stale `optimalPlan` after dispatch.** `deriveBreakerState` removed dispatched assets from the fleet without telling the solver they were deployed, so after `ZADYSPOJ` the plan recommended "Cysterna → Szpital Praski, 11.5 %, blackout T+82" while the live forecast showed the hospital saved and no blackout. T12's always-visible BREAK CASCADE card would have shown this between Clicks 8 and 9. | **FIXED** `0fc962c`. Dispatched assets are now passed to `computeOptimalIntervention` as committed (`assignedToNodeId` + the dispatched ETA). The solver already supported this, so `solver.ts` is unchanged. After dispatch: no placements, `baselineCommsBlackoutMinute: null`, people at risk equal to the live forecast. Regression test in `hooks.test.ts`. |
 | 9.2 | `docs/DEMO.md` Click 3 said `T+0m → T+120m` in 4 s; `useUiStore` plays 6 sim-min per 100 ms and stops at +240 (0 → 240 in 4 s). | **FIXED** `4e5cfb3`. Narration corrected, and `stabilization.test.ts` derives the duration from the store constants. |
 | 9.3 | Transport restart after `stop()` (React StrictMode remount) was correct in code but untested. | **FIXED** `4e5cfb3`. New test in `transport.test.ts`. |
-| 9.4 | **[INTEGRATION] Empty plan after dispatch.** Once everything rescuable is committed, `optimalPlan.placements` is `[]` and `cascadeReductionPercent` is `0`. | **HANDED OFF → `T12`**: show `BRAK DALSZYCH DZIAŁAŃ — ZASOBY ZADYSPONOWANE` instead of a 0 % plan card. |
-| 9.5 | **[INTEGRATION] Relay limits (documented in `transport.ts`).** (a) The relay is opt-in (`relayUrl: null` by default) so an offline F5 makes zero failed requests (AC-01); the `/hq` page must pass `defaultRelayUrl(location)` to use it. (b) An outbox entry is cleared by the first ACK from **any** peer, so a relay started *after* the tabs never receives events a tab already acknowledged. | **HANDED OFF → `T12`/`T13`** (decide whether `/hq` enables the relay) and **`T14`** (if the relay is used on stage, start it before opening `/hq` and `/field`). |
+| 9.4 | **[INTEGRATION] Empty plan after dispatch.** Once everything rescuable is committed, `optimalPlan.placements` is `[]` and `cascadeReductionPercent` is `0`. | **FIXED** `f02ea54` (`T12a`) — `TriageRail` renders `BRAK DALSZYCH DZIAŁAŃ — ZASOBY ZADYSPONOWANE` (`data-component="NoFurtherActions"`). |
+| 9.5 | **[INTEGRATION] Relay limits (documented in `transport.ts`).** (a) The relay is opt-in (`?relay=1`, `relayUrl: null` by default) so an offline F5 makes zero failed requests (AC-01). (b) An outbox entry is cleared by the first ACK from **any** peer, so a relay started *after* the tabs never receives events a tab already acknowledged. | **FIXED** `2ea6c51` (`createBreakerSync.ts` opt-in `?relay=1`) + `T14` (`README.md` documents starting `bun run relay` before opening `/hq` and `/field`). |
+
+---
+
+## 10. Wave 3 Final Integration Verification (`T14`)
+
+- **Shell & Component Wiring:** `src/App.tsx` mounts real `HQPage` (`/hq`) and `FieldPage` (`/field`, `/field/node/:id`); `src/hq/HQPage.tsx` mounts real `WarsawMap`, `ConflictDrawer`, `InterventionPlan`, `AirGapIngestModal`, `TopologyImportModal`, and `ChaosToolbar` (`2a18438`).
+- **End-to-End Demo Suite:** `src/__tests__/demoFlow.test.ts` (`ec19b4e`) runs Clicks 1–9 through the real per-route Dexie + BroadcastChannel provider on both QR and VHF radio (`BRK1-N002-G000-90D5`) paths in stage order (resolve before plan/dispatch), verifying all 20 narrated numbers, cascade calm, `/field` mission delivery + hookup confirmation, and `<50 ms` reset.
+- **Offline PWA Build Audit:** `bun run build` emits `dist/sw.js` precaching 29 entries (`1162.52 KiB`), including `warsaw.geojson` and bundled `@fontsource/*` woff2 fonts with `0` external URLs. Browser rehearsal at `1920×1080` verified `?step=0..9` on `/hq` and `/field` with `0` console errors and `0` external/failed requests.
+- **Minor UI notes observed during 1920×1080 rehearsal (non-blocking):**
+  - On `/hq?step=0`, clicking `Symuluj awarię węzła` starts the cascade while keeping `NodeInspector` open until closed (normal `railViewOf` priority: inspector over queue).
+  - `AirGapIngestModal` uses an intentional `800 ms` `CONFLICT_HANDOFF_MS` delay so operators can read the `CRC OK` confirmation badge before switching to `ConflictInspector`.

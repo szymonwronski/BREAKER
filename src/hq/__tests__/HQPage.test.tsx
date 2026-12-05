@@ -240,7 +240,7 @@ describe('HQ·2 conflict and drift (step 6)', () => {
     expect(useUiStore.getState().activeDrawer).toBe('CONFLICT')
     expect(rail().dataset.state).toBe('conflict')
     expect(one('ConflictPill').dataset.state).toBe('open')
-    one('ConflictDrawer', rail())
+    one('ConflictInspector', rail())
   })
 })
 
@@ -300,7 +300,8 @@ describe('top bar actions', () => {
   test('no emoji anywhere in the cockpit', () => {
     for (const step of [0, 2, 3, 6, 7, 8]) {
       renderStep(step)
-      expect(/\p{Extended_Pictographic}/u.test(route().textContent ?? '')).toBe(false)
+      // Exclude © (U+00A9 in the required ODbL OpenStreetMap attribution), which Unicode puts in Extended_Pictographic.
+      expect(/\p{Extended_Pictographic}/u.test((route().textContent ?? '').replace(/©/g, ''))).toBe(false)
       rtl.cleanup()
     }
   })
