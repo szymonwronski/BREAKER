@@ -36,19 +36,28 @@ function renderAt(path: string) {
 }
 
 describe('route resolution', () => {
-  test('/hq renders the HQ cockpit shell', () => {
+  test('/hq renders the HQ cockpit shell with real WarsawMap', () => {
     const r = renderAt('/hq')
     expect(rtl.screen.getByTestId('route-hq')).toBeTruthy()
+    expect(document.querySelector('[data-component="WarsawMap"]')).toBeTruthy()
     expect(rtl.screen.queryByTestId('route-field')).toBeNull()
     expect(r.state.location.pathname).toBe('/hq')
   })
 
-  test('/field renders the OLED field terminal shell on #000000', () => {
+  test('/field renders the real OLED FieldPage on #000000', () => {
     const r = renderAt('/field')
     const field = rtl.screen.getByTestId('route-field')
     expect(field.className).toContain('bg-oled')
+    expect(document.querySelector('[data-component="FacilityList"]')).toBeTruthy()
     expect(rtl.screen.queryByTestId('route-hq')).toBeNull()
     expect(r.state.location.pathname).toBe('/field')
+  })
+
+  test('/field/node/:id renders the 2-tap ReportSheet for that node', () => {
+    const r = renderAt('/field/node/pompownia-praga')
+    expect(rtl.screen.getByTestId('route-field')).toBeTruthy()
+    expect(document.querySelector('[data-component="ReportSheet"]')).toBeTruthy()
+    expect(r.state.location.pathname).toBe('/field/node/pompownia-praga')
   })
 
   test('/ redirects to /hq', async () => {
