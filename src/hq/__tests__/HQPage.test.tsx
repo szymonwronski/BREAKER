@@ -9,7 +9,7 @@ const { createBreakerSync } = await import('../../sync/createBreakerSync.ts')
 const { BreakerSyncProvider } = await import('../../sync/BreakerSyncProvider.tsx')
 const { HQPage, railViewOf } = await import('../HQPage.tsx')
 
-const { act, fireEvent, screen, waitFor } = rtl
+const { act, fireEvent, waitFor } = rtl
 
 afterEach(() => {
   rtl.cleanup()
@@ -38,6 +38,12 @@ const one = (component: string, root: ParentNode = document) => {
   return found[0]!
 }
 const all = (component: string, root: ParentNode = document) => [...root.querySelectorAll<HTMLElement>(`[data-component="${component}"]`)]
+// Not RTL's `screen`: it keeps the document of its first import, and other test files re-register happy-dom.
+const route = () => {
+  const found = document.querySelector<HTMLElement>('[data-testid="route-hq"]')
+  expect(found).not.toBeNull()
+  return found!
+}
 const rail = () => one('Rail')
 const pendingIds = () => all('QueueRow', rail()).filter((r) => r.dataset.state !== 'failed').map((r) => r.dataset.nodeId)
 const failedIds = () => all('QueueRow', rail()).filter((r) => r.dataset.state === 'failed').map((r) => r.dataset.nodeId)
@@ -57,7 +63,7 @@ describe('rail view', () => {
 describe('HQ·0 nominal and inspector (step 0)', () => {
   test('keeps the route test id and shows the selected hospital with its OR and AND gates', () => {
     renderStep(0)
-    expect(screen.getByTestId('route-hq').dataset.state).toBe('inspector')
+    expect(route().dataset.state).toBe('inspector')
     expect(one('CommsHorizon').dataset.state).toBe('stable')
     expect(one('CommsHorizon').textContent).toBe('Łączność GSM: stabilna (22/22)')
     expect(one('LinkStatus').textContent).toContain('[ DELTA: 0 B ]')
@@ -84,10 +90,10 @@ describe('HQ·0 nominal and inspector (step 0)', () => {
     renderStep(0)
     fireEvent.click(one('InspectorClose'))
     expect(all('NodeInspector')).toEqual([])
-    expect(screen.getByTestId('route-hq').dataset.state).toBe('nominal')
+    expect(route().dataset.state).toBe('nominal')
 
     fireEvent.click(one('SimulateNodeFailureButton'))
-    await waitFor(() => expect(screen.getByTestId('route-hq').dataset.state).toBe('queue'))
+    await waitFor(() => expect(route().dataset.state).toBe('queue'))
     expect(pendingIds()[0]).toBe('pompownia-praga')
     expect(one('CommsHorizon').dataset.state).toBe('warning')
     expect(all('ImportTopologyButton')).toEqual([])
@@ -176,7 +182,7 @@ describe('timeline scrubber', () => {
 
   test('keyboard: arrows step 10 min, Home and End jump to the ends', () => {
     renderStep(2)
-    const slider = screen.getByRole('slider')
+    const slider = one('TimelineScrubber')
     fireEvent.keyDown(slider, { key: 'ArrowRight' })
     expect(useUiStore.getState().scrubberMinute).toBe(10)
     expect(slider.getAttribute('aria-valuenow')).toBe('10')
@@ -293,7 +299,7 @@ describe('top bar actions', () => {
   test('no emoji anywhere in the cockpit', () => {
     for (const step of [0, 2, 3, 6, 7, 8]) {
       renderStep(step)
-      expect(/\p{Extended_Pictographic}/u.test(screen.getByTestId('route-hq').textContent ?? '')).toBe(false)
+      expect(/\p{Extended_Pictographic}/u.test(route().textContent ?? '')).toBe(false)
       rtl.cleanup()
     }
   })
