@@ -141,7 +141,7 @@ export function ReportSheet({ node, onBack, onOpenOutbox }: ReportSheetProps) {
               kind={optionShapeKind}
               state="down"
               size={22}
-              className={cx('size-4.5', isDown && '[color:var(--brk-canvas)]')}
+              className={cx('size-4.5', isDown && 'text-canvas!')}
             />
             Awaria
           </span>

@@ -192,7 +192,9 @@ export function FieldPage({
             )}
           >
             {activeCrew.title}
-            {!crewMenuOpen && <span className="text-text-3">· {activeCrew.unit}</span>}
+            {!crewMenuOpen && effectiveView !== 'list' && (
+              <span className="text-text-3">· {activeCrew.unit}</span>
+            )}
             <span className={cx('inline-flex', crewMenuOpen && 'rotate-180')}>
               <PixelIcon name="chev" size={10} className={crewMenuOpen ? 'text-text' : 'text-text-2'} />
             </span>

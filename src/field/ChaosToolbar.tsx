@@ -147,7 +147,7 @@ export function ChaosToolbar({ defaultOpen = false, className }: ChaosToolbarPro
         data-component="ChaosTriggerOffline"
         data-state={telemetry.simulatedOffline ? 'active' : 'default'}
         onClick={toggleOffline}
-        className={cx(btnBase, telemetry.simulatedOffline ? 'border-text text-text' : 'text-text-2')}
+        className={cx(btnBase, telemetry.simulatedOffline ? 'text-text' : 'text-text-3')}
       >
         <Kbd>4</Kbd>
         Tryb offline

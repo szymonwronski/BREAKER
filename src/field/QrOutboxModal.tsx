@@ -55,7 +55,8 @@ export function QrOutboxModal({ onClose }: QrOutboxModalProps) {
     >
       <div className="flex items-center justify-between gap-3">
         <h1 className="brk-tag m-0 text-[14px] leading-5 font-medium text-text">
-          Outbox offline // {count} {pluralizePackets(count)} ({byteLength} B)
+          Outbox offline // {count} {pluralizePackets(count)}{' '}
+          <span className="whitespace-nowrap">({byteLength} B)</span>
         </h1>
         <button
           type="button"
