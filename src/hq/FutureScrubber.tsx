@@ -28,7 +28,7 @@ const pct = (minute: number) => `${((minute / MAX_SCRUBBER_MINUTE) * 100).toFixe
 /** The forecast the cockpit shows: the counterfactual while the plan is previewed. */
 function useShownResult() {
   const { simulationResult, previewResult } = useBreakerSync()
-  return useUiStore((s) => s.isHoveringIntervention) ? previewResult : simulationResult
+  return useUiStore((s) => s.isHoveringIntervention || s.isPlanOpen) ? previewResult : simulationResult
 }
 
 function FailureMarker({ minute, kind, state }: { minute: number; kind: ShapeKind; state: ShapeState }) {
@@ -157,12 +157,14 @@ function TimelineScrubber() {
   )
 }
 
-/** Bottom bar: 60× playback and the 4 h timeline (24 × 10 min). */
+/** Bottom bar: 60× playback, 4 h timeline (24 × 10 min), and discreet demo controls toggle. */
 export function FutureScrubber() {
   const playing = useUiStore((s) => s.isPlaying60x)
   const togglePlaying60x = useUiStore((s) => s.togglePlaying60x)
+  const isChaosOpen = useUiStore((s) => s.isChaosOpen)
+  const toggleChaosOpen = useUiStore((s) => s.toggleChaosOpen)
   return (
-    <div className="flex h-18 flex-none items-center gap-10 border-t border-line bg-canvas pr-8 pl-5">
+    <div className="flex h-18 flex-none items-center gap-5 border-t border-line bg-canvas pr-4 pl-4 xl:gap-8 xl:pr-6 xl:pl-5">
       <button
         type="button"
         aria-label="Odtwórz prognozę 60×"
@@ -180,6 +182,22 @@ export function FutureScrubber() {
         60×
       </button>
       <TimelineScrubber />
+      <button
+        type="button"
+        aria-pressed={isChaosOpen}
+        data-component="DemoScenariosToggle"
+        data-state={isChaosOpen ? 'open' : 'closed'}
+        onClick={toggleChaosOpen}
+        title="Scenariusze demo (Shift+C)"
+        className={cx(
+          UPPER,
+          'inline-flex h-8 flex-none cursor-pointer items-center gap-1.5 whitespace-nowrap border bg-transparent px-2.5 text-[11px] leading-3.5',
+          isChaosOpen ? 'border-text text-text' : 'border-line text-text-3 hover:border-line-2 hover:text-text-2',
+        )}
+      >
+        Scenariusze demo
+        <span className="text-text-3">[⇧C]</span>
+      </button>
     </div>
   )
 }

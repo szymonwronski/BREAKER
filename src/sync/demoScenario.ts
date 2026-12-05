@@ -24,7 +24,7 @@ import type { MemoryInitialState } from './memoryBreakerSync.ts'
 export type DemoStep = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
 
 type DemoUi = Partial<
-  Pick<UiState, 'scrubberMinute' | 'activeDrawer' | 'isHoveringIntervention' | 'selectedNodeId' | 'activeCrewId'>
+  Pick<UiState, 'scrubberMinute' | 'activeDrawer' | 'isHoveringIntervention' | 'isPlanOpen' | 'selectedNodeId' | 'activeCrewId'>
 >
 
 export interface DemoScenario extends MemoryInitialState {
@@ -126,7 +126,7 @@ function uiFor(step: DemoStep): DemoUi {
     case 6:
       return { activeDrawer: 'CONFLICT' }
     case 7:
-      return { isHoveringIntervention: true }
+      return { isPlanOpen: true }
     case 9:
       return { scrubberMinute: 240 }
     default:

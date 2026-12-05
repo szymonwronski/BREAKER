@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { InterventionPlacement, NodeType } from '../../contracts/index.ts'
 import { useBreakerSync } from '../sync/useBreakerSync.ts'
 import { useUiStore } from '../store/useUiStore.ts'
-import { Countdown, PixelIcon, Runway, Shape, Switch, Tag, shapeKindFor } from '../ui/index.ts'
+import { Countdown, PixelIcon, Runway, Shape, Switch, Tag, facilityDisplayName, shapeKindFor } from '../ui/index.ts'
 import { RESOURCE_LABEL, formatPeople } from './overlayCopy.ts'
 
 /** `Agregat Mobilny #1 (250 kVA · PSP)` -> `Agregat #1` and `250 kVA`. */
@@ -57,7 +57,7 @@ function AssignmentRow({ placement }: { placement: InterventionPlacement }) {
           <PixelIcon name="arrow" size={12} />
         </span>
         {kind !== null && <Shape kind={kind} state="rescued" size={22} />}
-        <span className="min-w-0 truncate">{placement.targetNodeName}</span>
+        <span className="min-w-0 truncate">{node ? facilityDisplayName(node) : placement.targetNodeName}</span>
       </div>
       <Runway
         minutes={limit}
@@ -79,17 +79,29 @@ function AssignmentRow({ placement }: { placement: InterventionPlacement }) {
 /** HQ · 3: PLAN INTERWENCJI in the right rail. */
 export function InterventionPlan() {
   const { optimalPlan, dispatchedPlacements, previewResult, simulationResult, instance, actions } = useBreakerSync()
+  const activeDrawer = useUiStore((s) => s.activeDrawer)
+  const setIsPlanOpen = useUiStore((s) => s.setIsPlanOpen)
   const setHovering = useUiStore((s) => s.setIsHoveringIntervention)
   const [busy, setBusy] = useState(false)
 
   const dispatched = dispatchedPlacements.length > 0
   const placements = dispatched ? dispatchedPlacements : optimalPlan.placements
 
-  // Opening the plan is what draws the counterfactual on the map; closing it clears it.
+  const closePlan = useCallback(() => {
+    setHovering(false)
+    setIsPlanOpen(false)
+  }, [setHovering, setIsPlanOpen])
+
+  // Escape returns cleanly to the critical queue unless a modal drawer is on top.
   useEffect(() => {
-    setHovering(true)
-    return () => setHovering(false)
-  }, [setHovering])
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || activeDrawer !== 'NONE') return
+      event.preventDefault()
+      closePlan()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [activeDrawer, closePlan])
 
   // Once assets are dispatched the solver re-runs with them committed and recommends nothing, so the
   // solve time of the plan that was dispatched is kept, and the saved list comes from the live forecast.
@@ -126,9 +138,32 @@ export function InterventionPlan() {
     <section
       data-component="InterventionPlan"
       data-state={dispatched ? 'dispatched' : 'preview'}
-      className="flex min-w-0 flex-1 flex-col bg-panel"
+      className="flex min-h-0 min-w-0 flex-1 flex-col bg-panel"
     >
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto px-7 pt-5.5 pb-2">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto px-7 pt-4.5 pb-2">
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            data-component="PlanBackButton"
+            data-state="default"
+            onClick={closePlan}
+            className="brk-tag inline-flex h-8 cursor-pointer items-center gap-2 border-0 bg-transparent px-0 text-[11px] leading-4 text-text-2 hover:text-text"
+          >
+            <PixelIcon name="back" size={10} />
+            Kolejka krytyczna
+          </button>
+          <button
+            type="button"
+            aria-label="Zamknij plan interwencji"
+            data-component="PlanCloseButton"
+            data-state="default"
+            onClick={closePlan}
+            className="flex size-8 flex-none cursor-pointer items-center justify-center border border-line bg-transparent text-text-2 hover:border-text hover:text-text"
+          >
+            <PixelIcon name="close" size={10} />
+          </button>
+        </div>
+
         <div className="flex items-baseline justify-between gap-3">
           <h2 className="brk-tag m-0 text-[13px] leading-4.5 font-medium">Plan interwencji</h2>
           {solvedMs.current !== null && (
@@ -180,7 +215,7 @@ export function InterventionPlan() {
           </div>
         )}
       </div>
-      <div className="flex-none border-t border-line px-7 pt-5.5 pb-6.5">
+      <div className="flex flex-none flex-col gap-2.5 border-t border-line px-7 pt-5.5 pb-6.5">
         <Switch
           variant="commit"
           icon="arrow"
@@ -192,6 +227,17 @@ export function InterventionPlan() {
         >
           {dispatched ? 'Zadysponowano' : 'Zadysponuj zasoby'}
         </Switch>
+        {dispatched && (
+          <button
+            type="button"
+            data-component="ReturnToMonitoringButton"
+            data-state="default"
+            onClick={closePlan}
+            className="brk-mono inline-flex h-10 w-full cursor-pointer items-center justify-center border border-line-2 bg-transparent text-xs text-text hover:border-text"
+          >
+            [ ← WRÓĆ DO MONITORINGU ]
+          </button>
+        )}
       </div>
     </section>
   )
