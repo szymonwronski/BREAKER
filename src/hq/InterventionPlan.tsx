@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { InterventionPlacement, NodeType } from '../../contracts/index.ts'
 import { useBreakerSync } from '../sync/useBreakerSync.ts'
 import { useUiStore } from '../store/useUiStore.ts'
@@ -78,7 +78,7 @@ function AssignmentRow({ placement }: { placement: InterventionPlacement }) {
 
 /** HQ · 3: PLAN INTERWENCJI in the right rail. */
 export function InterventionPlan() {
-  const { optimalPlan, dispatchedPlacements, previewResult, instance, actions } = useBreakerSync()
+  const { optimalPlan, dispatchedPlacements, previewResult, simulationResult, instance, actions } = useBreakerSync()
   const setHovering = useUiStore((s) => s.setIsHoveringIntervention)
   const [busy, setBusy] = useState(false)
 
@@ -91,15 +91,21 @@ export function InterventionPlan() {
     return () => setHovering(false)
   }, [setHovering])
 
+  // Once assets are dispatched the solver re-runs with them committed and recommends nothing, so the
+  // solve time of the plan that was dispatched is kept, and the saved list comes from the live forecast.
+  const solvedMs = useRef<number | null>(null)
+  if (!dispatched && optimalPlan.placements.length > 0) solvedMs.current = optimalPlan.solverComputeTimeMs
+  const forecast = dispatched ? simulationResult : previewResult
+
   const nodeById = new Map(instance.nodes.map((n) => [n.id, n]))
-  const saved = optimalPlan.savedNodeIds.flatMap((id) => nodeById.get(id) ?? [])
+  const saved = instance.nodes.filter((n) => forecast.nodeForecasts[n.id]?.rescuedByIntervention)
   // Root faults (the GPZ that tripped) and backup sources are not facilities the reserve could still reach,
   // and a node failing exactly at the horizon survives the 4 h window.
-  const unsaved = previewResult.urgencyQueue.filter((f) => {
+  const unsaved = forecast.urgencyQueue.filter((f) => {
     const type = nodeById.get(f.nodeId)?.type
     return (
       f.failsAtMinute !== null &&
-      f.failsAtMinute < previewResult.horizonMinutes &&
+      f.failsAtMinute < forecast.horizonMinutes &&
       !f.rescuedByIntervention &&
       type !== 'SUBSTATION_GPZ' &&
       type !== 'BACKUP_SOURCE'
@@ -125,7 +131,9 @@ export function InterventionPlan() {
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto px-7 pt-5.5 pb-2">
         <div className="flex items-baseline justify-between gap-3">
           <h2 className="brk-tag m-0 text-[13px] leading-4.5 font-medium">Plan interwencji</h2>
-          <span className="brk-mono text-xs leading-4 whitespace-nowrap text-text-3">[ {optimalPlan.solverComputeTimeMs.toFixed(2)} ms ]</span>
+          {solvedMs.current !== null && (
+            <span className="brk-mono text-xs leading-4 whitespace-nowrap text-text-3">[ {solvedMs.current.toFixed(2)} ms ]</span>
+          )}
         </div>
         <div>
           {placements.map((p) => (

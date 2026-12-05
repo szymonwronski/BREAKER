@@ -15,6 +15,7 @@ type Ingested = { readonly ok: true; readonly packets: number; readonly crc: 'CR
 
 const SEGMENTS = 4
 const SEGMENT_LENGTH = 4
+const CONFLICT_HANDOFF_MS = 800
 
 /** 1 pakiet, 2 pakiety, 5 pakietów. */
 function packetNoun(count: number): string {
@@ -44,7 +45,15 @@ function RadioCodeInput({ segments, onChange, invalid }: { segments: string[]; o
   const refs = useRef<(HTMLInputElement | null)[]>([])
 
   const setSegment = (index: number, raw: string) => {
-    const value = raw.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, SEGMENT_LENGTH)
+    // A whole code typed into one box spreads over the boxes after it.
+    const clean = raw.toUpperCase().replace(/[^0-9A-Z]/g, '')
+    const whole = normalizeRadioCode(clean)
+    if (whole !== null) {
+      onChange(whole.split('-'))
+      refs.current[SEGMENTS - 1]?.focus()
+      return
+    }
+    const value = clean.slice(0, SEGMENT_LENGTH)
     onChange(segments.map((s, i) => (i === index ? value : s)))
     if (value.length === SEGMENT_LENGTH) refs.current[index + 1]?.focus()
   }
@@ -78,7 +87,7 @@ function RadioCodeInput({ segments, onChange, invalid }: { segments: string[]; o
               }}
               data-component="RadioCodeSegment"
               data-state={invalid ? 'invalid' : value.length === SEGMENT_LENGTH ? 'valid' : 'empty'}
-              maxLength={SEGMENT_LENGTH}
+              maxLength={index === 0 ? SEGMENT_LENGTH * SEGMENTS : SEGMENT_LENGTH}
               value={value}
               spellCheck={false}
               autoComplete="off"
@@ -121,20 +130,29 @@ export function AirGapIngestModal({ onClose }: AirGapIngestModalProps) {
     const video = videoRef.current
     const canvas = canvasRef.current
     if (!video || !canvas) return
+    let cancelled = false
     const scanner = startQrScanner({
       video,
       canvas,
       onPayload: (payload) => void handleQr(payload),
-      onError: (message) => setCamera({ phase: 'error', message }),
+      onError: (message) => !cancelled && setCamera({ phase: 'error', message }),
     })
-    void scanner.ready.then(() => setCamera((c) => (c.phase === 'starting' ? { phase: 'live' } : c)))
-    return scanner.stop
+    void scanner.ready.then(() => {
+      if (!cancelled) setCamera((c) => (c.phase === 'starting' ? { phase: 'live' } : c))
+    })
+    return () => {
+      cancelled = true
+      scanner.stop()
+    }
   }, [handleQr])
 
   // A successful ingest that leaves a dispute behind goes straight to the conflict drawer.
   const landed = result?.ok === true
+  // After a beat, so the operator reads the ODEBRANO badge first.
   useEffect(() => {
-    if (landed && conflicts.length > 0) setActiveDrawer('CONFLICT')
+    if (!landed || conflicts.length === 0) return
+    const timer = setTimeout(() => setActiveDrawer('CONFLICT'), CONFLICT_HANDOFF_MS)
+    return () => clearTimeout(timer)
   }, [landed, conflicts.length, setActiveDrawer])
 
   const code = segments.join('-')

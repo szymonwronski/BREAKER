@@ -29,7 +29,7 @@ function collapseLeaves(events: readonly BreakerEvent[]): Branch[] {
   return [...byKey.values()]
 }
 
-function ConflictBranchCard({ branch, selected, onSelect }: { branch: Branch; selected: boolean; onSelect: () => void }) {
+function ConflictBranchCard({ branch, selected, active, onSelect }: { branch: Branch; selected: boolean; active: boolean; onSelect: () => void }) {
   const { event } = branch
   const request = REQUEST_LABEL[event.requestedResource]
   return (
@@ -42,7 +42,7 @@ function ConflictBranchCard({ branch, selected, onSelect }: { branch: Branch; se
       onClick={onSelect}
       className={cx(
         'box-border flex w-full cursor-pointer items-start gap-3.5 px-4 py-3.5 text-left text-text',
-        selected ? 'border-2 border-text bg-[rgba(236,235,228,0.04)]' : 'border border-line-2 bg-transparent',
+        selected ? 'border-2 border-text bg-text/4' : 'border border-line-2 bg-transparent',
       )}
     >
       <span
@@ -59,7 +59,8 @@ function ConflictBranchCard({ branch, selected, onSelect }: { branch: Branch; se
           <span className="brk-mono text-xs text-text-3">{formatClock(branch.latestWallTimeMs)}</span>
         </span>
         <Tag>
-          {branch.actorIds.map((id) => `Brygada #${id}`).join(' + ')} · gałąź równoległa
+          {branch.actorIds.map((id) => `Brygada #${id}`).join(' + ')}
+          {!active && ' · gałąź równoległa'}
         </Tag>
         {(request !== null || selected) && (
           <span className="mt-0.5 flex flex-wrap gap-2">
@@ -91,12 +92,11 @@ export function ConflictDrawer() {
   const chosen = (choice?.nodeId === dispute.nodeId ? branches.find((b) => b.key === choice.key) : undefined) ?? active
   const node = instance.nodes.find((n) => n.id === dispute.nodeId)
 
-  // The facility that suffers most from the disagreement: a medical node first, else the disputed node.
-  const affected = Object.values(simulationResult.nodeForecasts).filter((f) => f.hasUnresolvedConflict)
-  const downstream =
-    affected.find((f) => instance.nodes.find((n) => n.id === f.nodeId)?.type === 'MEDICAL') ??
-    affected.find((f) => f.nodeId === dispute.nodeId) ??
-    affected[0]
+  // The facility whose forecast the disagreement moves: a medical node first (earliest failure), else the earliest.
+  const moved = Object.values(simulationResult.nodeForecasts)
+    .filter((f) => f.failsAtMinute !== null && f.optimisticFailsAtMinute !== null && f.optimisticFailsAtMinute !== f.failsAtMinute)
+    .sort((a, b) => (a.failsAtMinute ?? 0) - (b.failsAtMinute ?? 0))
+  const downstream = moved.find((f) => instance.nodes.find((n) => n.id === f.nodeId)?.type === 'MEDICAL') ?? moved[0]
   const downstreamNode = downstream && instance.nodes.find((n) => n.id === downstream.nodeId)
   const catalogFails = downstream ? (catalogBaselineResult.nodeForecasts[downstream.nodeId]?.failsAtMinute ?? null) : null
   const drift = downstream?.failsAtMinute != null && catalogFails !== null ? downstream.failsAtMinute - catalogFails : null
@@ -140,6 +140,7 @@ export function ConflictDrawer() {
               key={branch.key}
               branch={branch}
               selected={branch.key === chosen?.key}
+              active={branch.key === active?.key}
               onSelect={() => setChoice({ nodeId: dispute.nodeId, key: branch.key })}
             />
           ))}

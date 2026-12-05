@@ -82,6 +82,13 @@ describe('AirGapIngestModal (HQ · 4)', () => {
     expect((root.querySelector('[data-component="AppendToCrdtLogButton"]') as HTMLButtonElement).disabled).toBe(false)
   })
 
+  test('typing the whole code into the first box spreads it over the four', () => {
+    renderStep(4)
+    rtl.fireEvent.change(segment(0), { target: { value: 'BRK1-N002-G000-90D5' } })
+    expect([0, 1, 2, 3].map((i) => segment(i).value)).toEqual(['BRK1', 'N002', 'G000', '90D5'])
+    expect(modal().getAttribute('data-state')).toBe('radio-verified')
+  })
+
   test('a wrong checksum is flagged and cannot be appended', () => {
     renderStep(4)
     typeCode(['BRK1', 'N002', 'G000', '0000'])
@@ -99,7 +106,9 @@ describe('AirGapIngestModal (HQ · 4)', () => {
       expect(root.querySelector('[data-component="IngestResultBadge"]')?.textContent).toContain('ODEBRANO 1 PAKIET · 28 B · CRC-16 OK'),
     )
     expect(seen.current!.conflicts.length).toBe(1)
-    await rtl.waitFor(() => expect(useUiStore.getState().activeDrawer).toBe('CONFLICT'))
+    // The badge is readable first; the drawer follows after a beat.
+    expect(useUiStore.getState().activeDrawer).not.toBe('CONFLICT')
+    await rtl.waitFor(() => expect(useUiStore.getState().activeDrawer).toBe('CONFLICT'), { timeout: 2000 })
   })
 
   test('the test frame ingests the basement report over the QR path', async () => {

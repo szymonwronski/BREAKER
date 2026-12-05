@@ -140,7 +140,7 @@ export function TopologyImportModal({ onClose }: TopologyImportModalProps) {
         </div>
       )}
 
-      {valid && <Tag tone="text-3">Zastosowanie topologii czyści dziennik zdarzeń (numery węzłów się zmieniają).</Tag>}
+      {valid && <Tag tone="text-3">[ RESET DZIENNIKA ]</Tag>}
 
       <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4">
         <button

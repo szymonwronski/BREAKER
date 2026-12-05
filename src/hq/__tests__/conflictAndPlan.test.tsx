@@ -49,6 +49,46 @@ describe('ConflictDrawer (HQ · 2)', () => {
     expect(inspector.textContent).toContain('Optymistyczny')
   })
 
+  test('the countdown block is the hospital the dispute moves: T+47m pessimistic, T+87m optimistic', () => {
+    renderStep(6, <ConflictDrawer />)
+    const text = root.querySelector('[data-component="ConflictInspector"]')!.textContent!
+    expect(text).toContain('Szpital Praski')
+    expect(text).toContain('T+47m')
+    expect(text).toContain('T+87m')
+    expect(text).toContain('65m')
+  })
+
+  test('identical leaves collapse into one card and resolve points at the first leaf', async () => {
+    const { encodeEventToBytes, DEMO_EVENT_2B_PUMP_DEAD_CONFLICT: basement } = await import('../../../contracts/index.ts')
+    const seen = renderStep(6, <ConflictDrawer />)
+    // Crew #104 reports exactly what #102 did, in parallel (same parent): two leaves, one distinct state.
+    const twin = encodeEventToBytes({
+      protocolVersion: 1,
+      eventType: basement.eventType,
+      nodeNumericId: basement.nodeNumericId,
+      status: basement.status,
+      requestedResource: basement.requestedResource,
+      bufferMinutes: basement.bufferMinutes,
+      hlc: { ...basement.hlc, actorId: 104 },
+      parentHash: 0,
+      payloadMeta: 0,
+    }).event
+    await rtl.act(async () => {
+      await seen.current!.actions.ingestEvents([twin])
+    })
+    expect(seen.current!.conflicts[0]!.competingEvents.length).toBe(3)
+    expect(root.querySelectorAll('[role="radio"]').length).toBe(2)
+    expect(root.querySelector('[data-component="StatusOption"]')!.textContent).toContain('Brygada #102 + Brygada #104')
+    const before = seen.current!.events.length
+    await rtl.act(async () => {
+      rtl.fireEvent.click(root.querySelector('[data-component="ResolveConflictButton"]')!)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    const resolves = seen.current!.events.slice(before).filter((e) => e.eventType === 'CONFLICT_RESOLVE')
+    expect(resolves.length).toBeGreaterThan(0)
+    expect(seen.current!.conflicts.length).toBe(0)
+  })
+
   test('selecting the other branch moves the selection', () => {
     renderStep(6, <ConflictDrawer />)
     rtl.fireEvent.click(root.querySelector('[data-component="ConflictBranchCard"]')!)
@@ -101,6 +141,10 @@ describe('InterventionPlan (HQ · 3)', () => {
     expect(seen.current!.dispatchedPlacements.length).toBeGreaterThan(0)
     const button = root.querySelector('[data-component="DispatchButton"]') as HTMLButtonElement
     expect(button.disabled).toBe(true)
+    // The solver now recommends nothing, but the saved list and the solve time stay.
+    const text = root.querySelector('[data-component="InterventionPlan"]')!.textContent!
+    expect(text).toContain('Utrzymane')
+    expect(text).toMatch(/\[ \d+\.\d\d ms \]/)
   })
 })
 
