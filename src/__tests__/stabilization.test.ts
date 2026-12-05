@@ -3,6 +3,8 @@
  * cannot silently regress once Wave 2/3 start building on top of Wave 1.
  */
 import { describe, expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import {
   DEFAULT_EMERGENCY_ASSETS,
   DEMO_EVENT_1_GPZ_DOWN,
@@ -19,6 +21,10 @@ import { createFieldEvent, reconcileEventLog } from '../sync/crdt.ts'
 import { relayUrls, resolveTlsFromEnv } from '../../server/relay.ts'
 import viteConfig from '../../vite.config.ts'
 
+const ROOT = resolve(import.meta.dir, '../..')
+const readRepoFile = (rel: string) => readFileSync(resolve(ROOT, rel), 'utf8')
+// tsconfig files are JSONC: drop whole-line block comments only, so glob strings in "include" stay intact.
+const readJsonc = (rel: string): unknown => JSON.parse(readRepoFile(rel).replace(/^\s*\/\*.*\*\/\s*$/gm, ''))
 const INSTANCE = WARSAW_MCZK_INSTANCE
 const ASSETS = DEFAULT_EMERGENCY_ASSETS
 const BASEMENT_RADIO_CODE = 'BRK1-N002-G000-90D5'
@@ -149,5 +155,25 @@ describe('NOTES 1.5: HTTPS / wss:// for phones on the LAN', () => {
   test('relay advertises wss:// and https:// when TLS is on', () => {
     expect(relayUrls(8787, true)).toEqual({ url: 'wss://127.0.0.1:8787', httpUrl: 'https://127.0.0.1:8787' })
     expect(relayUrls(8787, false)).toEqual({ url: 'ws://127.0.0.1:8787', httpUrl: 'http://127.0.0.1:8787' })
+  })
+})
+
+describe('NOTES 3.1 / 3.3: typecheck covers every project', () => {
+  test('root tsconfig references app, node, tests, server and scripts+contracts', () => {
+    const refs = (readJsonc('tsconfig.json') as { references: { path: string }[] }).references.map((r) => r.path)
+    expect(refs.sort()).toEqual(
+      ['./server/tsconfig.json', './tsconfig.app.json', './tsconfig.node.json', './tsconfig.scripts.json', './tsconfig.test.json'].sort(),
+    )
+    const scripts = readJsonc('tsconfig.scripts.json') as {
+      include: string[]
+      compilerOptions: Record<string, unknown>
+    }
+    expect(scripts.include).toEqual(['scripts/**/*.ts', 'contracts/**/*.ts'])
+    expect(scripts.compilerOptions).toMatchObject({ strict: true, noUncheckedIndexedAccess: true })
+  })
+
+  test('package.json typecheck runs tsc -b and AGENTS.md no longer prescribes a no-op tsc --noEmit gate', () => {
+    expect((JSON.parse(readRepoFile('package.json')) as { scripts: Record<string, string> }).scripts.typecheck).toBe('tsc -b')
+    expect(readRepoFile('AGENTS.md')).not.toMatch(/`tsc --noEmit` (BEFORE|passes)/)
   })
 })

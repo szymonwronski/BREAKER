@@ -1,7 +1,7 @@
 # BREAKER — Concurrent AI-Agent Task Breakdown (`docs/TASKS.md`)
 
 > **Workflow Strategy:**  
-> * **Humans + Claude Design** own the **Design System & Visual Screen Layouts** (`docs/DESIGN.md`) so the UI looks bespoke and zero-slop.  
+> * **Humans + Claude Design** own the **Design System & Visual Screen Layouts** so the UI looks bespoke and zero-slop. Tokens: `src/index.css`; full original spec (silhouettes, type scale, blueprints): `git show 053a0ed^:docs/DESIGN.md` (file removed deliberately).  
 > * **AI Coding Agents** execute the **15 modular tasks below** across 3 parallel waves plus a single stabilization gate (`T15`) between Wave 1 and Wave 2, exposing clean headless TypeScript engines + a single `useBreakerSync()` hook that plugs straight into your Claude Design screens with zero friction!
 > * **Git & Testing Protocol for Every Task:** Each agent **MUST**:
 >   1. Work on its dedicated branch (`feat/TXX-<slug>` — use `git worktree add ../breaker-TXX -b feat/TXX-<slug>` if running multiple agents on one machine), never committing directly to `main`.
@@ -44,7 +44,7 @@ WAVE 3 (Parallel Screen Wiring & Demo Hardening — Plugs Into Claude Design UI)
 ### `T01` — Bootstrap Vite + React 19 + Tailwind v4 + Offline PWA Config
 * **Wave:** 1 | **Branch:** `feat/T01-pwa-shell` | **Owner:** Agent 4 (Platform/PWA)
 * **Files Owned:** `package.json`, `vite.config.ts`, `index.html`, `src/main.tsx`, `src/App.tsx`, `src/index.css`, `src/__tests__/shell.test.tsx`
-* **Task:** Initialize Vite React-TS with Bun (`react-router-dom`, `zustand`, `dexie`, `dexie-react-hooks`, `d3-geo`, `lucide-react`, `qrcode`, `jsqr`, `@tailwindcss/vite`, `vite-plugin-pwa`). Configure routes `/hq`, `/field`, and `/` -> redirect `/hq`. Configure `vite-plugin-pwa` (`registerType: 'autoUpdate'`, `globPatterns: ['**/*.{js,css,html,ico,png,svg,json,geojson,woff2}']`). Define CSS custom properties from `docs/DESIGN.md` in `src/index.css`.
+* **Task:** Initialize Vite React-TS with Bun (`react-router-dom`, `zustand`, `dexie`, `dexie-react-hooks`, `d3-geo`, `lucide-react`, `qrcode`, `jsqr`, `@tailwindcss/vite`, `vite-plugin-pwa`). Configure routes `/hq`, `/field`, and `/` -> redirect `/hq`. Configure `vite-plugin-pwa` (`registerType: 'autoUpdate'`, `globPatterns: ['**/*.{js,css,html,ico,png,svg,json,geojson,woff2}']`). Define CSS custom properties from `docs/DESIGN.md` (removed since; recover with `git show 053a0ed^:docs/DESIGN.md`) in `src/index.css`.
 * **Done When:** `bun test src/__tests__/shell.test.tsx` verifies route resolution (`/hq`, `/field`) AND `bun run build` generates `dist/sw.js` precaching `.geojson` assets.
 
 ---
