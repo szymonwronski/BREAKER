@@ -103,3 +103,21 @@ Behaviour is implemented and tested in `src/sync/crdt.ts`. The contract comments
 
 - `feat/T01-pwa-shell`: merged into `main` and pushed. The local branch still exists and can be deleted.
 - `feat/T04-pessimistic-crdt`: 2 commits, **not merged/pushed**. The worktree is at `../breaker-T04`; remove it after merging (`git worktree remove ../breaker-T04`).
+
+---
+
+## 6. Note from `T05` (for `T08` / `T10`)
+
+> Found by reading the merged code; not reproduced in a real browser yet.
+
+### 6.1 [DEMO RISK] `/hq` and `/field` tabs share one IndexedDB by default
+- **Where:** `src/sync/db.ts` → `getBreakerDb()` and `new BreakerDexieDb()` both use the database name `breaker`.
+- **Problem:** IndexedDB is shared per origin, so `/hq` and `/field` in the same browser (the demo laptop with its docked `/field` window) read and write the same `events` and `outbox` tables. A report queued "offline" on `/field` (Click 1) is therefore already readable on `/hq` before the 2G blip (Click 2), and Dexie `useLiveQuery` would show it at once. `T08`'s `simulatedOffline` only blocks `WebSocket` / `BroadcastChannel`, so it cannot prevent this.
+- **Fix:** Give each route its own database, e.g. `new BreakerDexieDb('breaker-hq')` and `new BreakerDexieDb('breaker-field')`, and pass it as the last argument of the store functions (every function that touches the database accepts one, so `db.ts` needs no change). Events then cross tabs only through `T08` transports. Follow-ons: `resetDemo` must reach both databases, and an imported topology applies only to the database it was imported into.
+- **Owner:** `T08` + `T10`.
+
+### 6.2 [INTEGRATION] Importing a topology keeps the existing events
+- **Where:** `src/sync/db.ts` → `importCustomTopologyJson()` / `clearCustomTopology()`.
+- **Problem:** Events identify nodes only by `nodeNumericId`. After a topology swap, old events attach to whichever node now has that number, or to none.
+- **Fix:** Decide in `T10` (`importTopologyJson`): call `resetDemoEvents()` after a swap, or keep the log deliberately.
+- **Owner:** `T10`.
