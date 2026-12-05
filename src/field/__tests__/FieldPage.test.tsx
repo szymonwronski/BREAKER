@@ -79,7 +79,7 @@ describe('FieldPage OLED terminal (field-0)', () => {
   test('renders route-field on OLED #000 with zero text inputs and live zone tabs', () => {
     const { container } = renderField({ step: 0 })
 
-    const root = rtl.screen.getByTestId('route-field')
+    const root = rtl.within(container).getByTestId('route-field')
     expect(root.className).toContain('bg-oled')
     expect(container.querySelectorAll('input, textarea')).toHaveLength(0)
 
