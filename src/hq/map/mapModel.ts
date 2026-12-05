@@ -209,7 +209,8 @@ export function dormantPairs(nodes: readonly InfrastructureNode[]): Map<string, 
   const pairs = new Map<string, [string, string]>()
   for (const [nodeId, set] of inputs) {
     for (const input of set) {
-      const redundant = [...set].some((other) => other !== input && reaches(other, input))
+      // In a cycle (input and other reach each other) neither may hide the other.
+      const redundant = [...set].some((other) => other !== input && reaches(other, input) && !reaches(input, other))
       if (!redundant) pairs.set(edgeKey(input, nodeId), [input, nodeId])
     }
   }
@@ -298,12 +299,16 @@ export function buildMapModel(input: MapModelInput): MapModel {
     let state: EdgeState
     if (!cascadeActive) state = 'dormant'
     else if (targetPlacements.has(to)) state = 'severed'
-    else if (toForecast?.rescuedByIntervention) {
+    else if (toForecast?.rescuedByIntervention && toForecast.statusAtScrubber !== 'DOWN') {
       // Into a node the plan saves or delays: only the rescue path is drawn (hq-3); its tag keeps the new time.
       if (!fromRescued) continue
       state = 'rescue'
-    } else if (threatened(toForecast)) state = fromForecast?.statusAtZero === 'DOWN' ? 'active' : 'downstream'
-    else continue
+    } else if (threatened(toForecast)) {
+      // A delayed node that has fallen by the scrubbed minute: its own chain is the threat, not the plan's path.
+      if (toForecast?.rescuedByIntervention && fromRescued) continue
+      // Full strength only out of the failed source with the halo (hq-1, hq-2); the rest is downstream.
+      state = a.state === 'down' && isRoot(fromForecast) ? 'active' : 'downstream'
+    } else continue
     const hint = layout.routes[key]
     const route = Array.isArray(hint)
       ? [a.placement, ...hint, b.placement]

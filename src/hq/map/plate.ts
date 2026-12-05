@@ -40,6 +40,3 @@ export const HALO_PATH = "M-14 -51h2v2h-2zM-8 -42h2v2h-2zM16 -42h2v2h-2zM25 -42h
 
 /** Uppercase 10 px plate labels (districts and coordinates). */
 export const PLATE_LABELS: readonly { readonly x: number; readonly y: number; readonly text: string }[] = [{"x": 686, "y": 300, "text": "Praga-Północ"}, {"x": 300, "y": 466, "text": "Śródmieście"}, {"x": 800, "y": 56, "text": "Targówek"}, {"x": 22, "y": 476, "text": "52°15'N"}, {"x": 510, "y": 762, "text": "21°02'E"}]
-
-/** hq-5: GSM-blackout hatch pattern markup, verbatim. */
-export const HATCH_PATTERN_MARKUP = "<pattern height=\"10\" id=\"brk-hatch\" patternTransform=\"rotate(45)\" patternUnits=\"userSpaceOnUse\" width=\"10\"><rect fill=\"#ff6b2c\" height=\"10\" opacity=\"0.3\" width=\"3\"></rect></pattern>"

@@ -152,6 +152,19 @@ describe('dormant web (hq-0)', () => {
     expect(keys).not.toContain('gpz-praga-polnoc>szpital-praski-dializy')
     expect(keys.some((k) => k.includes('agregat'))).toBe(false)
   })
+
+  test('a dependency cycle keeps both feeds into the node behind it', () => {
+    const [a, b, n] = I.nodes.filter((x) => x.type !== 'BACKUP_SOURCE').slice(0, 3).map((x) => ({ ...x, dependencies: [] as InfrastructureNode['dependencies'] }))
+    const dep = (on: string) => ({ ...I.nodes.find((x) => x.dependencies.length > 0)!.dependencies[0]!, inputNodeIds: [on] })
+    const nodes: InfrastructureNode[] = [
+      { ...a!, dependencies: [dep(b!.id)] },
+      { ...b!, dependencies: [dep(a!.id)] },
+      { ...n!, dependencies: [dep(a!.id), dep(b!.id)] },
+    ]
+    const keys = [...dormantPairs(nodes).keys()]
+    expect(keys).toContain(`${a!.id}>${n!.id}`)
+    expect(keys).toContain(`${b!.id}>${n!.id}`)
+  })
 })
 
 describe('map model across the DEMO.md steps', () => {
@@ -219,6 +232,8 @@ describe('map model across the DEMO.md steps', () => {
       countdown: { text: 'T+47m' },
       line: { text: 'plan stat. ', struck: '65m' },
     })
+    // Full strength only out of the failed source with the halo; the disputed pump's feeds are downstream.
+    for (const e of m.edges) expect(e.state).toBe(e.from === 'gpz-praga-polnoc' ? 'active' : 'downstream')
   })
 
   test('step 7: hovering the plan previews the rescue (hq-3)', () => {
@@ -263,6 +278,19 @@ describe('map model across the DEMO.md steps', () => {
     expect(node(m, 'pompownia-praga').target).toBe(true)
     expect(node(m, 'szpital-praski-dializy').state).toBe('rescued')
     expect(edge(m, 'gpz-praga-polnoc', 'pompownia-praga')?.state).toBe('severed')
+    expect(edge(m, 'pompownia-praga', 'szpital-praski-dializy')?.state).toBe('rescue')
+  })
+
+  test('step 9: delayed nodes that fall by T+240 show their own threat edge, not a rescue arrow', () => {
+    const m = modelAt(9)
+    expect(m.state).toBe('scrubbed')
+    for (const id of ['przychodnia-jagiellonska', 'schron-sp50-praga']) {
+      expect(node(m, id)).toMatchObject({ state: 'down', tag: { line: { text: 'padł' } } })
+      expect(edge(m, 'gpz-praga-polnoc', id)?.state).toBe('active')
+      expect(edge(m, 'pompownia-praga', id)).toBeUndefined()
+    }
+    // The saved ones keep their rescue path to the end.
+    expect(node(m, 'szpital-praski-dializy').state).toBe('rescued')
     expect(edge(m, 'pompownia-praga', 'szpital-praski-dializy')?.state).toBe('rescue')
   })
 })

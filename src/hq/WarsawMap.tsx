@@ -155,13 +155,13 @@ export function WarsawMap({ basemap }: WarsawMapProps) {
           {geographic ? (
             <GeoBasemap basemap={geoBasemap} nodes={nodes} />
           ) : (
-            <g data-component="MapPlate">
+            <g data-component="MapPlate" data-state="schematic">
               <path d={ZONE_PATH} fill={`url(#${ids.zone})`} />
-              {model.blackoutHatch && <path data-component="BlackoutHatch" d={ZONE_PATH} fill={`url(#${ids.hatch})`} />}
+              {model.blackoutHatch && <path data-component="BlackoutHatch" data-state="on" d={ZONE_PATH} fill={`url(#${ids.hatch})`} />}
               {DISTRICT_PATHS.map((d) => (
                 <path key={d.slice(0, 24)} d={d} className="fill-none stroke-text-3" strokeWidth={1} strokeDasharray="4 4" opacity={0.55} />
               ))}
-              <path d={RIVER_BODY_PATH} fill="#0f0f0e" />
+              <path d={RIVER_BODY_PATH} className="fill-map" />
               {RIVER_SCANLINES.map((s) => (
                 <path key={s.fill} d={s.d} fill={s.fill} opacity={s.opacity} />
               ))}
@@ -179,12 +179,13 @@ export function WarsawMap({ basemap }: WarsawMapProps) {
             DORMANT_LINK_PATHS.map((d) => (
               <path key={d} d={d} className="fill-none stroke-text-3" strokeWidth={1} strokeDasharray="2 4" opacity={0.5} />
             ))}
-          {!geographic && <path d={MINOR_SITES_PATH} fill="#85847b" opacity={0.7} />}
+          {!geographic && <path d={MINOR_SITES_PATH} className="fill-text-3" opacity={0.7} />}
 
           {model.halos.map((p) => (
             <path
               key={`${p.x},${p.y}`}
               data-component="FailureHalo"
+              data-state="down"
               d={HALO_PATH}
               transform={`translate(${p.x} ${p.y})`}
               fill="#ff6b2c"
@@ -207,7 +208,7 @@ export function WarsawMap({ basemap }: WarsawMapProps) {
                 }
               />
               {edge.bars && (
-                <path data-component="CutBars" d={edge.bars} className="fill-none stroke-rescue" strokeWidth={3} strokeLinecap="square" />
+                <path data-component="CutBars" data-state="severed" d={edge.bars} className="fill-none stroke-rescue" strokeWidth={3} strokeLinecap="square" />
               )}
             </g>
           ))}
@@ -248,6 +249,7 @@ export function WarsawMap({ basemap }: WarsawMapProps) {
       </div>
       <span
         data-component="MapAttribution"
+        data-state={geographic ? 'geographic' : 'schematic'}
         className="pointer-events-none absolute bottom-1.5 right-10 font-mono text-[10px] leading-3 text-text-3"
       >
         {geoBasemap?.attribution ?? WARSAW_ATTRIBUTION}

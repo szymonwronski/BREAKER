@@ -221,6 +221,19 @@ describe('step 8 · dispatched', () => {
   })
 })
 
+describe('step 9 · finale at T+240', () => {
+  test('nodes the plan only delayed have fallen; no rescue arrow points into them', () => {
+    const root = renderStep(9)
+    expect(map(root).dataset.state).toBe('scrubbed')
+    for (const id of ['przychodnia-jagiellonska', 'schron-sp50-praga']) {
+      expect(marker(root, id).dataset.state).toBe('down')
+      expect(edge(root, 'gpz-praga-polnoc', id)?.dataset.state).toBe('active')
+      expect(q(root, `[data-component="DependencyEdge"][data-to="${id}"][data-state="rescue"]`)).toHaveLength(0)
+    }
+    expect(marker(root, 'szpital-praski-dializy').dataset.state).toBe('rescued')
+  })
+})
+
 describe('offline', () => {
   test('no network request in any demo state of the seeded topology', () => {
     for (const step of [0, 2, 3, 6, 7, 8, 9] as const) {

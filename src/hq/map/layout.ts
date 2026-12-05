@@ -91,6 +91,16 @@ export const SCHEMATIC_ROUTES: Readonly<Record<string, RouteHint>> = {
     { x: 640, y: 560 },
     { x: 640, y: 670 },
   ],
+  // Step 9: once the delayed POZ and SP 50 fall, GPZ's own feeds take the same corridor east of the ring.
+  'gpz-praga-polnoc>przychodnia-jagiellonska': [
+    { x: 560, y: 420 },
+    { x: 640, y: 500 },
+  ],
+  'gpz-praga-polnoc>schron-sp50-praga': [
+    { x: 560, y: 420 },
+    { x: 640, y: 500 },
+    { x: 640, y: 670 },
+  ],
 }
 
 /** Clearance from a node centre to where an edge starts or its arrowhead stops. */
