@@ -1,6 +1,12 @@
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { createBrowserRouter, Navigate, RouterProvider, type RouteObject } from 'react-router-dom'
 import { BrkSprites } from './ui/BrkSprites.tsx'
+
+// Dev-only gallery of the primitives; production builds drop both the route and its chunk.
+const LabPage = import.meta.env.DEV ? lazy(() => import('./ui/lab/LabPage.tsx')) : null
+const labRoutes: RouteObject[] = LabPage
+  ? [{ path: '/lab', element: <Suspense fallback={null}><LabPage /></Suspense> }]
+  : []
 
 // Placeholders until T12 (src/hq/HQPage.tsx) and T13 (src/field/FieldPage.tsx) land.
 function HqPlaceholder() {
@@ -25,6 +31,7 @@ export const appRoutes: RouteObject[] = [
   { path: '/', element: <Navigate to="/hq" replace /> },
   { path: '/hq', element: <HqPlaceholder /> },
   { path: '/field', element: <FieldPlaceholder /> },
+  ...labRoutes,
   { path: '*', element: <Navigate to="/hq" replace /> },
 ]
 

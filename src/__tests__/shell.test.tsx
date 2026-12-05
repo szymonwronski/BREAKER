@@ -107,14 +107,24 @@ describe('PWA production build', () => {
         writeFileSync(join(publicDir, 'fixture.geojson'), '{"type":"FeatureCollection","features":[]}')
         writeFileSync(join(publicDir, 'favicon.svg'), read('public/favicon.svg'))
 
-        const { build } = await import('vite')
-        await build({
+        // A real production build in its own process: here bun test sets NODE_ENV=test (Vite would then keep
+        // dev-only code) and happy-dom replaces the global URL, which the service worker minifier needs.
+        const options = {
           root: ROOT,
           configFile: join(ROOT, 'vite.config.ts'),
           publicDir,
           logLevel: 'silent',
           build: { outDir, emptyOutDir: true },
+        }
+        const child = Bun.spawn({
+          cmd: [process.execPath, '-e', "await (await import('vite')).build(JSON.parse(process.env.BUILD_OPTIONS))"],
+          cwd: ROOT,
+          env: { ...process.env, NODE_ENV: 'production', BUILD_OPTIONS: JSON.stringify(options) },
+          stdout: 'ignore',
+          stderr: 'pipe',
         })
+        const stderr = await new Response(child.stderr).text()
+        expect({ exit: await child.exited, stderr: child.exitCode === 0 ? '' : stderr }).toEqual({ exit: 0, stderr: '' })
 
         const swPath = join(outDir, 'sw.js')
         expect(existsSync(swPath)).toBe(true)
@@ -125,6 +135,8 @@ describe('PWA production build', () => {
 
         // Offline fonts: bundled, precached, and nothing points at Google Fonts.
         const built = readdirSync(outDir, { recursive: true }).map(String)
+        const lab = built.filter((f) => f.endsWith('.js') && readFileSync(join(outDir, f), 'utf8').includes('route-lab'))
+        expect(lab).toEqual([])
         const leaks = built
           .filter((f) => /\.(css|js|html|json|webmanifest)$/.test(f))
           .filter((f) => /fonts\.(googleapis|gstatic)/.test(readFileSync(join(outDir, f), 'utf8')))

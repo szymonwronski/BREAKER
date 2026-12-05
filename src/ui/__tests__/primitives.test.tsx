@@ -299,6 +299,25 @@ describe('ModalShell', () => {
   })
 })
 
+describe('/lab gallery', () => {
+  test('shows every primitive, the 25 shape states and every icon, and opens the modal', async () => {
+    const { default: LabPage } = await import('../lab/LabPage.tsx')
+    const { container } = rtl.render(<LabPage />)
+    one(container, '[data-testid="route-lab"]')
+    expect(all(container, '[data-component="Shape"].size-11')).toHaveLength(25)
+    expect(all(container, '[data-component="PixelIcon"]').length).toBeGreaterThanOrEqual(ui.ICON_NAMES.length)
+    for (const name of ['SimulateNodeFailureButton', 'ResolveConflictButton', 'DispatchButton', 'ConfirmHookupButton']) {
+      one(container, `[data-component="${name}"]`)
+    }
+    for (const name of ['Runway', 'HospitalDualRing', 'Countdown', 'StatusBadge', 'Brackets', 'Tag', 'Kbd', 'Panel', 'Card']) {
+      expect({ name, shown: all(container, `[data-component="${name}"]`).length > 0 }).toEqual({ name, shown: true })
+    }
+    expect(all(container, '[data-component="ModalScrim"]')).toHaveLength(0)
+    rtl.fireEvent.click([...all(container, 'button')].find((b) => b.textContent === 'Otwórz modal')!)
+    one(container, '[data-component="ModalShell"]')
+  })
+})
+
 describe('PixelIcon', () => {
   test('names are exactly the brk-icon-* sprites', () => {
     const inLibrary = spriteIds(SPRITE_MARKUP)
