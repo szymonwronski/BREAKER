@@ -1,4 +1,4 @@
-import { afterAll, afterEach, describe, expect, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -9,7 +9,9 @@ const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8')
 
 // DOM globals must exist before React / Testing Library load (RTL registers its own hooks on import),
 // so they are imported dynamically at module top level after registration.
-GlobalRegistrator.register({ url: 'http://localhost/' })
+if (!GlobalRegistrator.isRegistered) {
+  GlobalRegistrator.register({ url: 'http://localhost/' })
+}
 const rtl = await import('@testing-library/react')
 const router = await import('react-router-dom')
 const { appRoutes } = await import('../App.tsx')
@@ -17,59 +19,67 @@ const { BreakerSyncProvider } = await import('../sync/BreakerSyncProvider.tsx')
 const { createMemoryBreakerSync } = await import('../sync/memoryBreakerSync.ts')
 const { roleForPath } = await import('../sync/createBreakerSync.ts')
 
+beforeAll(() => {
+  if (!GlobalRegistrator.isRegistered) {
+    GlobalRegistrator.register({ url: 'http://localhost/' })
+  }
+})
+
 afterEach(() => rtl.cleanup())
 
 afterAll(async () => {
-  await GlobalRegistrator.unregister()
+  if (GlobalRegistrator.isRegistered) {
+    await GlobalRegistrator.unregister()
+  }
 })
 
 function renderAt(path: string) {
   const memoryRouter = router.createMemoryRouter(appRoutes, { initialEntries: [path] })
   // The pages read useBreakerSync(); an empty in-memory log keeps these tests off IndexedDB and the network.
   const implementation = createMemoryBreakerSync({ role: roleForPath(path) })
-  rtl.render(
+  const view = rtl.render(
     <BreakerSyncProvider implementation={implementation}>
       <router.RouterProvider router={memoryRouter} />
     </BreakerSyncProvider>,
   )
-  return memoryRouter
+  return { router: memoryRouter, ...rtl.within(view.container), container: view.container }
 }
 
 describe('route resolution', () => {
   test('/hq renders the HQ cockpit shell with real WarsawMap', () => {
-    const r = renderAt('/hq')
-    expect(rtl.screen.getByTestId('route-hq')).toBeTruthy()
-    expect(document.querySelector('[data-component="WarsawMap"]')).toBeTruthy()
-    expect(rtl.screen.queryByTestId('route-field')).toBeNull()
-    expect(r.state.location.pathname).toBe('/hq')
+    const view = renderAt('/hq')
+    expect(view.getByTestId('route-hq')).toBeTruthy()
+    expect(view.container.querySelector('[data-component="WarsawMap"]')).toBeTruthy()
+    expect(view.queryByTestId('route-field')).toBeNull()
+    expect(view.router.state.location.pathname).toBe('/hq')
   })
 
   test('/field renders the real OLED FieldPage on #000000', () => {
-    const r = renderAt('/field')
-    const field = rtl.screen.getByTestId('route-field')
+    const view = renderAt('/field')
+    const field = view.getByTestId('route-field')
     expect(field.className).toContain('bg-oled')
-    expect(document.querySelector('[data-component="FacilityList"]')).toBeTruthy()
-    expect(rtl.screen.queryByTestId('route-hq')).toBeNull()
-    expect(r.state.location.pathname).toBe('/field')
+    expect(view.container.querySelector('[data-component="FacilityList"]')).toBeTruthy()
+    expect(view.queryByTestId('route-hq')).toBeNull()
+    expect(view.router.state.location.pathname).toBe('/field')
   })
 
   test('/field/node/:id renders the 2-tap ReportSheet for that node', () => {
-    const r = renderAt('/field/node/pompownia-praga')
-    expect(rtl.screen.getByTestId('route-field')).toBeTruthy()
-    expect(document.querySelector('[data-component="ReportSheet"]')).toBeTruthy()
-    expect(r.state.location.pathname).toBe('/field/node/pompownia-praga')
+    const view = renderAt('/field/node/pompownia-praga')
+    expect(view.getByTestId('route-field')).toBeTruthy()
+    expect(view.container.querySelector('[data-component="ReportSheet"]')).toBeTruthy()
+    expect(view.router.state.location.pathname).toBe('/field/node/pompownia-praga')
   })
 
   test('/ redirects to /hq', async () => {
-    const r = renderAt('/')
-    await rtl.screen.findByTestId('route-hq')
-    expect(r.state.location.pathname).toBe('/hq')
+    const view = renderAt('/')
+    await view.findByTestId('route-hq')
+    expect(view.router.state.location.pathname).toBe('/hq')
   })
 
   test('unknown paths redirect to /hq', async () => {
-    const r = renderAt('/does-not-exist')
-    await rtl.screen.findByTestId('route-hq')
-    expect(r.state.location.pathname).toBe('/hq')
+    const view = renderAt('/does-not-exist')
+    await view.findByTestId('route-hq')
+    expect(view.router.state.location.pathname).toBe('/hq')
   })
 })
 
