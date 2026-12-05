@@ -1,6 +1,7 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from 'react'
 import { MAX_SCRUBBER_MINUTE, useUiStore } from '../store/useUiStore.ts'
 import { useBreakerSync } from '../sync/useBreakerSync.ts'
+import { threatShapeState } from './NodeInspector.tsx'
 import { cx, MINUTES_PER_CELL, PixelIcon, RUNWAY_CELLS, Shape, shapeKindFor, type ShapeKind, type ShapeState } from '../ui/index.ts'
 
 const UPPER = 'font-mono uppercase tracking-[0.04em]'
@@ -47,8 +48,8 @@ function PlayheadThumb({ minute }: { minute: number }) {
       style={{ left: pct(minute) }}
     >
       <span className="whitespace-nowrap bg-text px-[5px] py-px font-mono text-[11px] leading-3.5 text-canvas">{formatPlayhead(minute)}</span>
-      <svg aria-hidden="true" width="10" height="5" viewBox="0 0 10 5" className="pixelated block">
-        <path d="M0 0h10v1h-1v1h-1v1h-1v1h-1v1h-2v-1h-1v-1h-1v-1h-1v-1h-1z" fill="#ecebe4" />
+      <svg aria-hidden="true" width="10" height="5" viewBox="0 0 10 5" className="pixelated block text-text">
+        <path d="M0 0h10v1h-1v1h-1v1h-1v1h-1v1h-2v-1h-1v-1h-1v-1h-1v-1h-1z" fill="currentColor" />
       </svg>
       <span className="h-4 w-0.5 bg-text" />
     </span>
@@ -72,8 +73,7 @@ function TimelineScrubber() {
     const node = instance.nodes.find((n) => n.id === f.nodeId)
     const kind = node ? shapeKindFor(node.silhouette) : null
     if (!kind || f.failsAtMinute === null || f.failsAtMinute <= 0 || f.failsAtMinute > lastMarker) return []
-    const state: ShapeState = f.rescuedByIntervention ? 'rescued' : f.hasUnresolvedConflict ? 'conflict' : f.failsAtMinute <= minute ? 'down' : 'buffer'
-    return [{ id: f.nodeId, minute: f.failsAtMinute, kind, state }]
+    return [{ id: f.nodeId, minute: f.failsAtMinute, kind, state: threatShapeState(f) }]
   })
   // The label moves clear of the playhead when it sits just past the blackout start (hq-5).
   const labelOffset = blackout !== null && minute > blackout - 5 && minute < blackout + 40 ? 84 : 12

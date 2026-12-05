@@ -152,7 +152,7 @@ describe('HQ·1 active cascade (step 2)', () => {
     expect(rail().dataset.state).toBe('plan')
     one('InterventionPlan')
     expect(one('CommsHorizon').dataset.state).toBe('rescued')
-    expect(one('CommsHorizon').textContent).toBe('GSM utrzymane (>6h)')
+    expect(one('CommsHorizon').textContent).toBe('Podgląd // GSM utrzymane (>6h)')
   })
 })
 
@@ -252,7 +252,8 @@ describe('HQ·5 dispatched (step 8)', () => {
     expect(badges.every((b) => b.dataset.state === 'en-route')).toBe(true)
     expect(all('SimulateInterventionButton')).toEqual([])
     expect(one('NoFurtherActions').textContent).toBe('Brak dalszych działań — zasoby zadysponowane')
-    expect(one('CommsHorizon').dataset.state).toBe('stable')
+    expect(one('CommsHorizon').dataset.state).toBe('rescued')
+    expect(one('CommsHorizon').textContent).toBe('GSM utrzymane (>6h)')
     expect(one('LinkStatus').textContent).toContain('[ DELTA: 56 B ]')
     expect(all('QueueRow', rail()).find((r) => r.dataset.nodeId === 'schron-sp50-praga')!.dataset.state).toBe('rescued')
     // Rescued nodes fail later than the static plan; that is not drift.

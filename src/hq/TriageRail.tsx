@@ -10,7 +10,7 @@ import { useUiStore } from '../store/useUiStore.ts'
 import { useBreakerSync } from '../sync/useBreakerSync.ts'
 import { Countdown, cx, formatCountdown, PixelIcon, Runway, Shape, shapeKindFor, Switch, type ShapeState } from '../ui/index.ts'
 import { clockAt, formatPlayhead } from './FutureScrubber.tsx'
-import { NodeInspector, SimulateNodeFailureButton } from './NodeInspector.tsx'
+import { NodeInspector, peopleLabel, shapeStateOf, SimulateNodeFailureButton, threatShapeState } from './NodeInspector.tsx'
 
 const UPPER = 'font-mono uppercase tracking-[0.04em]'
 const HEADING = cx(UPPER, 'm-0 text-[13px] font-medium leading-4.5')
@@ -30,36 +30,11 @@ const ASSET_LABEL: Record<AssetKind, { one: string; few: string }> = {
   SWITCHING_CREW: { one: 'EKIPA', few: 'EKIPY' },
 }
 
-/** `38400` -> `38 400`, as the screens group digits. */
-function groupDigits(value: number): string {
-  return String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
-}
-
-/** `1 450 pacj.` for medical facilities, `38 400 os.` elsewhere. */
-function peopleLabel(node: InfrastructureNode): string {
-  return `${groupDigits(node.peopleAffected)} ${node.type === 'MEDICAL' ? 'pacj.' : 'os.'}`
-}
-
 /** Polish count agreement: 1 ZAGROŻONY, 2–4 ZAGROŻONE, 5+ ZAGROŻONYCH. */
 function plural(count: number, one: string, few: string, many: string): string {
   if (count === 1) return one
   const tens = count % 100
   return count % 10 >= 2 && count % 10 <= 4 && (tens < 12 || tens > 14) ? few : many
-}
-
-function shapeStateOf(forecast: NodeCascadeForecast | undefined): ShapeState {
-  if (!forecast) return 'nominal'
-  if (forecast.hasUnresolvedConflict) return 'conflict'
-  if (forecast.rescuedByIntervention) return 'rescued'
-  if (forecast.statusAtScrubber === 'DOWN') return 'down'
-  if (forecast.statusAtScrubber === 'UP') return 'nominal'
-  return 'buffer'
-}
-
-/** In the queue every node is under threat: alert dither until it is down, conflicted or rescued. */
-function queueShapeState(forecast: NodeCascadeForecast): ShapeState {
-  const state = shapeStateOf(forecast)
-  return state === 'nominal' ? 'buffer' : state
 }
 
 function NodeGlyph({ node, state }: { node: InfrastructureNode; state: ShapeState }) {
@@ -94,7 +69,7 @@ function QueueRow({ entry, scrubberMinute }: { entry: QueueEntry; scrubberMinute
     >
       <div className="flex min-w-0 flex-col gap-1">
         <span className="flex items-center gap-2.5">
-          <NodeGlyph node={node} state={queueShapeState(forecast)} />
+          <NodeGlyph node={node} state={threatShapeState(forecast)} />
           <span className="truncate text-[15px] font-medium leading-5">{node.shortLabel}</span>
         </span>
         <span className={cx(SUBTITLE, 'truncate text-text-2')}>

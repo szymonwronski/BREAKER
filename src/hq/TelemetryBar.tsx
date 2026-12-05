@@ -65,7 +65,7 @@ function LinkStatus() {
 }
 
 function CommsHorizon() {
-  const { instance, simulationResult, previewResult } = useBreakerSync()
+  const { instance, simulationResult, previewResult, dispatchedPlacements } = useBreakerSync()
   const previewing = useUiStore((s) => s.isHoveringIntervention)
   const live = simulationResult.commsBlackoutHorizonMinute
   const horizon = previewing ? previewResult.commsBlackoutHorizonMinute : live
@@ -78,11 +78,13 @@ function CommsHorizon() {
       </span>
     )
   }
-  if (live !== null) {
+  // Cyan while the plan would save the masts (hq-3), and once dispatched assets actually do (DEMO click 8).
+  const previewRescue = previewing && live !== null
+  if (previewRescue || dispatchedPlacements.length > 0) {
     return (
       <span data-component="CommsHorizon" data-state="rescued" className={cx(TAG, 'inline-flex items-center gap-2 text-rescue')}>
         <PixelIcon name="tower" size={14} />
-        GSM utrzymane (&gt;6h)
+        {previewRescue ? 'Podgląd // GSM utrzymane (>6h)' : 'GSM utrzymane (>6h)'}
       </span>
     )
   }

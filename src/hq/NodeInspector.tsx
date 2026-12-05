@@ -47,6 +47,31 @@ const PROVENANCE: Record<EdgeProvenance, string> = {
   FIELD_VERIFIED: 'WERYFIKACJA TERENOWA',
 }
 
+/** `1 450 pacj.` for medical facilities, `38 400 os.` elsewhere (digits grouped as the screens draw them). */
+// eslint-disable-next-line react-refresh/only-export-components
+export function peopleLabel(node: InfrastructureNode): string {
+  const grouped = String(Math.round(node.peopleAffected)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
+  return `${grouped} ${node.type === 'MEDICAL' ? 'pacj.' : 'os.'}`
+}
+
+/** Fill for a node's shape; one ordering for the rail, the timeline and the inspector. */
+// eslint-disable-next-line react-refresh/only-export-components
+export function shapeStateOf(forecast: NodeCascadeForecast | undefined): ShapeState {
+  if (!forecast) return 'nominal'
+  if (forecast.hasUnresolvedConflict) return 'conflict'
+  if (forecast.rescuedByIntervention) return 'rescued'
+  if (forecast.statusAtScrubber === 'DOWN') return 'down'
+  if (forecast.statusAtScrubber === 'UP') return 'nominal'
+  return 'buffer'
+}
+
+/** In the queue and on the timeline every node is under threat: alert dither until down, conflicted or rescued. */
+// eslint-disable-next-line react-refresh/only-export-components
+export function threatShapeState(forecast: NodeCascadeForecast): ShapeState {
+  const state = shapeStateOf(forecast)
+  return state === 'nominal' ? 'buffer' : state
+}
+
 /** `Szpital Praski (SOR i Stacja Dializ)` -> `Szpital Praski`. */
 const plainName = (name: string) => name.replace(/\s*\([^)]*\)\s*$/, '')
 
@@ -223,8 +248,7 @@ function InspectorGlyph({ node, forecast }: { node: InfrastructureNode; forecast
     )
   }
   if (!failing) return <Shape kind={kind} state={kind === 'square' ? 'rescued' : 'nominal'} size={22} tone="text-2" />
-  const state: ShapeState = forecast.rescuedByIntervention ? 'rescued' : forecast.statusAtScrubber === 'DOWN' ? 'down' : 'buffer'
-  return <Shape kind={kind} state={state} size={22} />
+  return <Shape kind={kind} state={threatShapeState(forecast)} size={22} />
 }
 
 /** Selected node: its dependency gates, inputs and local buffers. */
@@ -249,7 +273,7 @@ export function NodeInspector({ nodeId }: { nodeId: string }) {
             </h2>
             <span className={META}>
               {detail ? `${detail.replace(/ i /g, ' · ')} · ` : ''}
-              {node.peopleAffected > 0 && `${String(node.peopleAffected).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} ${node.type === 'MEDICAL' ? 'pacj.' : 'os.'}`}
+              {node.peopleAffected > 0 && peopleLabel(node)}
             </span>
           </div>
         </div>
