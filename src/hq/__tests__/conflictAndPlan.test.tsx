@@ -1,0 +1,159 @@
+import { afterAll, afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { GlobalRegistrator } from '@happy-dom/global-registrator'
+
+// DOM globals first: Testing Library registers hooks on import (see src/__tests__/shell.test.tsx).
+GlobalRegistrator.register({ url: 'http://localhost/' })
+const rtl = await import('@testing-library/react')
+const { BreakerSyncProvider } = await import('../../sync/BreakerSyncProvider.tsx')
+const { createBreakerSync } = await import('../../sync/createBreakerSync.ts')
+const { useUiStore } = await import('../../store/useUiStore.ts')
+const { ConflictDrawer } = await import('../ConflictDrawer.tsx')
+const { InterventionPlan } = await import('../InterventionPlan.tsx')
+const { useBreakerSync } = await import('../../sync/useBreakerSync.ts')
+
+// The render container, not the global `document`: other test files re-register the DOM globals.
+let root: HTMLElement
+afterEach(() => rtl.cleanup())
+afterAll(async () => {
+  await GlobalRegistrator.unregister()
+})
+beforeEach(() => useUiStore.getState().resetUi())
+
+function renderStep(step: number, ui: import('react').ReactNode) {
+  const implementation = createBreakerSync({ protocol: 'http:', hostname: 'localhost', pathname: '/hq', search: `?step=${step}` })
+  // Records what the hook says after each render, so a test can assert on the log and the plan state.
+  const seen: { current: ReturnType<typeof useBreakerSync> | null } = { current: null }
+  function Probe() {
+    seen.current = useBreakerSync()
+    return null
+  }
+  const view = rtl.render(
+    <BreakerSyncProvider implementation={implementation}>
+      <Probe />
+      {ui}
+    </BreakerSyncProvider>,
+  )
+  root = view.container
+  return seen
+}
+
+describe('ConflictDrawer (HQ · 2)', () => {
+  test('shows both leaves, the pessimistic one active, and the safety-first rule', () => {
+    renderStep(6, <ConflictDrawer />)
+    const inspector = root.querySelector('[data-component="ConflictInspector"]')!
+    expect(inspector.getAttribute('data-state')).toBe('open')
+    expect(root.querySelectorAll('[role="radio"]').length).toBe(2)
+    expect(root.querySelector('[data-component="StatusOption"]')?.textContent).toContain('Awaria · 0m')
+    expect(inspector.textContent).toContain('Reguła: safety-first (wariant pesymistyczny)')
+    expect(inspector.textContent).toContain('Pesymistyczny')
+    expect(inspector.textContent).toContain('Optymistyczny')
+  })
+
+  test('the countdown block is the hospital the dispute moves: T+47m pessimistic, T+87m optimistic', () => {
+    renderStep(6, <ConflictDrawer />)
+    const text = root.querySelector('[data-component="ConflictInspector"]')!.textContent!
+    expect(text).toContain('Szpital Praski')
+    expect(text).toContain('T+47m')
+    expect(text).toContain('T+87m')
+    expect(text).toContain('65m')
+  })
+
+  test('identical leaves collapse into one card and resolve points at the first leaf', async () => {
+    const { encodeEventToBytes, DEMO_EVENT_2B_PUMP_DEAD_CONFLICT: basement } = await import('../../../contracts/index.ts')
+    const seen = renderStep(6, <ConflictDrawer />)
+    // Crew #104 reports exactly what #102 did, in parallel (same parent): two leaves, one distinct state.
+    const twin = encodeEventToBytes({
+      protocolVersion: 1,
+      eventType: basement.eventType,
+      nodeNumericId: basement.nodeNumericId,
+      status: basement.status,
+      requestedResource: basement.requestedResource,
+      bufferMinutes: basement.bufferMinutes,
+      hlc: { ...basement.hlc, actorId: 104 },
+      parentHash: 0,
+      payloadMeta: 0,
+    }).event
+    await rtl.act(async () => {
+      await seen.current!.actions.ingestEvents([twin])
+    })
+    expect(seen.current!.conflicts[0]!.competingEvents.length).toBe(3)
+    expect(root.querySelectorAll('[role="radio"]').length).toBe(2)
+    expect(root.querySelector('[data-component="StatusOption"]')!.textContent).toContain('Brygada #102 + Brygada #104')
+    const before = seen.current!.events.length
+    await rtl.act(async () => {
+      rtl.fireEvent.click(root.querySelector('[data-component="ResolveConflictButton"]')!)
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    const resolves = seen.current!.events.slice(before).filter((e) => e.eventType === 'CONFLICT_RESOLVE')
+    expect(resolves.length).toBeGreaterThan(0)
+    expect(seen.current!.conflicts.length).toBe(0)
+  })
+
+  test('selecting the other branch moves the selection', () => {
+    renderStep(6, <ConflictDrawer />)
+    rtl.fireEvent.click(root.querySelector('[data-component="ConflictBranchCard"]')!)
+    expect(root.querySelector('[data-component="StatusOption"]')?.textContent).toContain('Na zapasie · 40m')
+  })
+
+  test('resolve click emits exactly one resolve and closes the drawer', async () => {
+    const seen = renderStep(6, <ConflictDrawer />)
+    useUiStore.getState().setActiveDrawer('CONFLICT')
+    const before = seen.current!.events.length
+    expect(seen.current!.conflicts.length).toBe(1)
+    rtl.fireEvent.click(root.querySelector('[data-component="ResolveConflictButton"]')!)
+    await rtl.waitFor(() => expect(seen.current!.conflicts.length).toBe(0))
+    const added = seen.current!.events.slice(before)
+    expect(added.map((e) => e.eventType)).toEqual(['CONFLICT_RESOLVE'])
+    expect(useUiStore.getState().activeDrawer).toBe('NONE')
+  })
+
+  test('renders an empty shell when nothing is disputed', () => {
+    renderStep(2, <ConflictDrawer />)
+    expect(root.querySelector('[data-component="ConflictInspector"]')?.getAttribute('data-state')).toBe('empty')
+  })
+})
+
+describe('InterventionPlan (HQ · 3)', () => {
+  test('opening the plan turns the map preview on and closing turns it off', () => {
+    renderStep(7, <InterventionPlan />)
+    expect(useUiStore.getState().isHoveringIntervention).toBe(true)
+    rtl.cleanup()
+    expect(useUiStore.getState().isHoveringIntervention).toBe(false)
+  })
+
+  test('lists one row per placement with ETA, limit and margin', () => {
+    const seen = renderStep(7, <InterventionPlan />)
+    const rows = root.querySelectorAll('[data-component="AssignmentRow"]')
+    expect(rows.length).toBe(seen.current!.optimalPlan.placements.length)
+    expect(rows.length).toBeGreaterThan(0)
+    expect(rows[0]!.textContent).toMatch(/ETA \d+m · LIMIT \d+m · MARŻA \+\d+m/)
+    expect(root.querySelector('[data-component="DispatchButton"]')?.textContent).toContain(`[ ${rows.length * 28} B ]`)
+  })
+
+  test('dispatch changes the plan state and the button locks', async () => {
+    const seen = renderStep(7, <InterventionPlan />)
+    expect(root.querySelector('[data-component="InterventionPlan"]')?.getAttribute('data-state')).toBe('preview')
+    expect(seen.current!.dispatchedPlacements.length).toBe(0)
+    rtl.fireEvent.click(root.querySelector('[data-component="DispatchButton"]')!)
+    await rtl.waitFor(() =>
+      expect(root.querySelector('[data-component="InterventionPlan"]')?.getAttribute('data-state')).toBe('dispatched'),
+    )
+    expect(seen.current!.dispatchedPlacements.length).toBeGreaterThan(0)
+    const button = root.querySelector('[data-component="DispatchButton"]') as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    // The solver now recommends nothing, but the saved list and the solve time stay.
+    const text = root.querySelector('[data-component="InterventionPlan"]')!.textContent!
+    expect(text).toContain('Utrzymane')
+    expect(text).toMatch(/\[ \d+\.\d\d ms \]/)
+  })
+})
+
+describe('InterventionPlan out-of-reach list', () => {
+  test('lists facilities the plan cannot save, never the root GPZ fault', () => {
+    renderStep(7, <InterventionPlan />)
+    const text = root.querySelector('[data-component="InterventionPlan"]')!.textContent!
+    expect(text).toContain('Poza zasięgiem rezerwy')
+    expect(text).toContain('Hala Ewakuacyjna OSiR Targówek')
+    expect(text).not.toContain('GPZ Praga-Północ')
+  })
+})
