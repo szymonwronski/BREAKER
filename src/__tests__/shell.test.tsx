@@ -57,7 +57,8 @@ describe('route resolution', () => {
 
 describe('offline guards', () => {
   test('shell files contain no outbound http(s) URLs (fonts, tiles, CDNs)', () => {
-    for (const file of ['index.html', 'src/index.css', 'src/App.tsx', 'src/main.tsx']) {
+    const files = ['index.html', 'src/index.css', 'src/styles/brk-tokens.css', 'src/App.tsx', 'src/main.tsx']
+    for (const file of files) {
       expect({ file, urls: read(file).match(/https?:\/\/[^\s'")]+/g) }).toEqual({ file, urls: null })
     }
     // vite.config.ts only carries the docs link comment.
@@ -65,24 +66,28 @@ describe('offline guards', () => {
     expect(configUrls.every((u) => u.startsWith('https://vitejs.dev/config'))).toBe(true)
   })
 
-  test('index.css defines DESIGN.md tokens and imports Tailwind v4', () => {
+  test('index.css imports Tailwind v4, the bundled font weights and the locked tokens', () => {
     const css = read('src/index.css')
     expect(css).toContain("@import 'tailwindcss'")
-    const tokens: Record<string, string> = {
-      '--bg-canvas': '#05070A',
-      '--bg-field-oled': '#000000',
-      '--bg-panel': '#0B0F14',
-      '--border-hairline': '#1E293B',
-      '--sig-nominal': '#10B981',
-      '--sig-backup': '#F59E0B',
-      '--sig-critical': '#EF4444',
-      '--sig-rescued': '#38BDF8',
-      '--sig-conflict': '#E879F9',
-      '--map-vistula': '#0C192C',
-    }
-    for (const [name, value] of Object.entries(tokens)) {
-      expect(css).toContain(`${name}: ${value};`)
-    }
+    expect(css).toContain("@import './styles/brk-tokens.css'")
+    const weights = ['doto/700', 'doto/900', 'geist/400', 'geist/500', 'geist/600', 'geist-mono/400', 'geist-mono/500']
+    for (const weight of weights) expect(css).toContain(`@import '@fontsource/${weight}.css'`)
+  })
+
+  test('brk-tokens.css carries every design/tokens.css value and rule unchanged', () => {
+    const normalize = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ')
+    const design = normalize(read('design/tokens.css'))
+    const copy = normalize(read('src/styles/brk-tokens.css'))
+
+    const declarations = design.match(/--[\w*-]+: ?[^;{}]+;/g) ?? []
+    expect(declarations.length).toBeGreaterThan(40)
+    expect(declarations.filter((d) => !copy.includes(d))).toEqual([])
+
+    // Every .brk-* / base rule (everything after the :root block) is present verbatim.
+    const rules = design.slice(design.indexOf('*, *::before')).match(/[^{}]+\{[^{}]*\}/g) ?? []
+    expect(rules.length).toBeGreaterThan(20)
+    expect(rules.map((r) => r.trim()).filter((r) => !copy.includes(r))).toEqual([])
+    expect(copy).not.toContain('@import')
   })
 })
 
@@ -102,14 +107,24 @@ describe('PWA production build', () => {
         writeFileSync(join(publicDir, 'fixture.geojson'), '{"type":"FeatureCollection","features":[]}')
         writeFileSync(join(publicDir, 'favicon.svg'), read('public/favicon.svg'))
 
-        const { build } = await import('vite')
-        await build({
+        // A real production build in its own process: here bun test sets NODE_ENV=test (Vite would then keep
+        // dev-only code) and happy-dom replaces the global URL, which the service worker minifier needs.
+        const options = {
           root: ROOT,
           configFile: join(ROOT, 'vite.config.ts'),
           publicDir,
           logLevel: 'silent',
           build: { outDir, emptyOutDir: true },
+        }
+        const child = Bun.spawn({
+          cmd: [process.execPath, '-e', "await (await import('vite')).build(JSON.parse(process.env.BUILD_OPTIONS))"],
+          cwd: ROOT,
+          env: { ...process.env, NODE_ENV: 'production', BUILD_OPTIONS: JSON.stringify(options) },
+          stdout: 'ignore',
+          stderr: 'pipe',
         })
+        const stderr = await new Response(child.stderr).text()
+        expect({ exit: await child.exited, stderr: child.exitCode === 0 ? '' : stderr }).toEqual({ exit: 0, stderr: '' })
 
         const swPath = join(outDir, 'sw.js')
         expect(existsSync(swPath)).toBe(true)
@@ -117,6 +132,33 @@ describe('PWA production build', () => {
         expect(sw).toContain('fixture.geojson')
         expect(sw).toContain('index.html')
         expect(sw).toContain('NavigationRoute')
+
+        // Offline fonts: bundled, precached, and nothing points at Google Fonts.
+        const built = readdirSync(outDir, { recursive: true }).map(String)
+        const lab = built.filter((f) => f.endsWith('.js') && readFileSync(join(outDir, f), 'utf8').includes('route-lab'))
+        expect(lab).toEqual([])
+        const leaks = built
+          .filter((f) => /\.(css|js|html|json|webmanifest)$/.test(f))
+          .filter((f) => /fonts\.(googleapis|gstatic)/.test(readFileSync(join(outDir, f), 'utf8')))
+        expect(leaks).toEqual([])
+        const css = built
+          .filter((f) => f.endsWith('.css'))
+          .map((f) => readFileSync(join(outDir, f), 'utf8'))
+          .join('\n')
+        const faces = css.match(/@font-face\s*\{[^}]*\}/g) ?? []
+        // Small subsets are inlined as data: URLs, larger ones are emitted files; both are local.
+        const urls = faces.flatMap((face) => [...face.matchAll(/url\(["']?([^"')]+)/g)].map((m) => m[1]!))
+        expect(urls.filter((u) => !u.startsWith('data:') && !u.startsWith('/assets/'))).toEqual([])
+        for (const url of urls.filter((u) => u.endsWith('.woff2'))) expect(sw).toContain(url.slice(1))
+        // Every family and weight the design uses has a latin-ext face (Polish diacritics) in woff2.
+        const wanted = ['Doto 700', 'Doto 900', 'Geist 400', 'Geist 500', 'Geist 600', 'Geist Mono 400', 'Geist Mono 500']
+        const latinExt = faces
+          .filter((face) => /unicode-range:\s*U\+0?100-/i.test(face) && /font\/woff2|\.woff2/.test(face))
+          .map((face) => {
+            const family = /font-family:\s*["']?([^;"']+)/.exec(face)![1]!
+            return `${family} ${/font-weight:\s*(\d+)/.exec(face)![1]!}`
+          })
+        expect(latinExt.sort()).toEqual(wanted.sort())
       } finally {
         rmSync(work, { recursive: true, force: true })
         for (const f of readdirSync(repoPublic)) {
