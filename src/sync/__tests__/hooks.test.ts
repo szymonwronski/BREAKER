@@ -1,6 +1,7 @@
 import { afterAll, afterEach, describe, expect, test } from 'bun:test';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
+import { createElement } from 'react';
 import {
   DEFAULT_EMERGENCY_ASSETS,
   DEMO_EVENT_1_GPZ_DOWN,
@@ -10,7 +11,7 @@ import {
   type AdministrativeInstance,
 } from '../../../contracts/index.ts';
 import { createFieldEvent, encodeDispatchMeta } from '../crdt.ts';
-import { BreakerDexieDb } from '../db.ts';
+import { BreakerDexieDb, appendEvents } from '../db.ts';
 import { encodeOutboxQrPayload } from '../qr.ts';
 import { createSyncTransport } from '../transport.ts';
 
@@ -20,9 +21,10 @@ const rtl = await import('@testing-library/react');
 const { useUiStore, MAX_SCRUBBER_MINUTE, PLAYBACK_TICK_MS } = await import(
   '../../store/useUiStore.ts'
 );
-const { deriveBreakerState, useBreakerSync } = await import(
-  '../useBreakerSync.ts'
-);
+const { deriveBreakerState } = await import('../breakerCore.ts');
+const { createDexieBreakerSync, useDexieBreakerSync } = await import('../dexieBreakerSync.ts');
+const { BreakerSyncProvider } = await import('../BreakerSyncProvider.tsx');
+const { useBreakerSync } = await import('../useBreakerSync.ts');
 
 let dbCounter = 0;
 const openDbs: BreakerDexieDb[] = [];
@@ -180,7 +182,107 @@ describe('deriveBreakerState — Pure Derivation & Performance (<10 ms)', () => 
   });
 });
 
-describe('useBreakerSync — Headless Hook Lifecycle & T15 Handoffs', () => {
+describe('BreakerSync seam over the Dexie implementation (T10a)', () => {
+  test('the provider serves useBreakerSync(); markOutboxSynced empties the offline outbox', async () => {
+    const db = createTestDb();
+    const transport = createSyncTransport({
+      db,
+      role: 'FIELD',
+      relayUrl: null,
+      simulatedOffline: true,
+      createBroadcastChannel: null,
+    });
+    await transport.start();
+    const implementation = createDexieBreakerSync({ role: 'FIELD', db, transport });
+    expect(implementation.kind).toBe('dexie');
+
+    const { result, unmount } = rtl.renderHook(() => useBreakerSync(), {
+      wrapper: ({ children }) => createElement(BreakerSyncProvider, { implementation, children }),
+    });
+
+    await rtl.act(async () => {
+      await result.current.actions.reportNodeStatus({ nodeId: 'gpz-praga-polnoc', status: 'DOWN', bufferMinutes: 0 });
+    });
+    await rtl.waitFor(() => {
+      expect(result.current.outboxEvents).toHaveLength(1);
+      expect(result.current.telemetry.outboxEventCount).toBe(1);
+    });
+
+    // Checking a topology file changes nothing.
+    expect(result.current.actions.validateTopologyJson('{bad json').ok).toBe(false);
+    expect(result.current.actions.validateTopologyJson(JSON.stringify(WARSAW_MCZK_INSTANCE)).ok).toBe(true);
+
+    await rtl.act(async () => {
+      expect(await result.current.actions.markOutboxSynced()).toBe(1);
+    });
+    await rtl.waitFor(() => {
+      expect(result.current.outboxEvents).toHaveLength(0);
+      expect(result.current.telemetry.outboxEventCount).toBe(0);
+    });
+    expect(result.current.events).toHaveLength(1);
+
+    unmount();
+    transport.stop();
+  });
+
+  test('a double click on dispatch stores one 28 B event per placement', async () => {
+    const db = createTestDb();
+    const transport = createSyncTransport({ db, role: 'HQ', relayUrl: null, createBroadcastChannel: null });
+    await transport.start();
+    const { result, unmount } = rtl.renderHook(() => useDexieBreakerSync({ role: 'HQ', db, transport }));
+
+    await rtl.act(async () => {
+      await result.current.actions.reportNodeStatus({ nodeId: 'gpz-praga-polnoc', status: 'DOWN', bufferMinutes: 0 });
+    });
+    await rtl.waitFor(() => expect(result.current.optimalPlan.placements).toHaveLength(2));
+
+    const plan = result.current.optimalPlan;
+    await rtl.act(async () => {
+      await Promise.all([result.current.actions.dispatchPlan(plan), result.current.actions.dispatchPlan(plan)]);
+    });
+    await rtl.waitFor(() => expect(result.current.dispatchedPlacements).toHaveLength(2));
+    // A later click with the same stale plan adds nothing either.
+    await rtl.act(async () => {
+      expect(await result.current.actions.dispatchPlan(plan)).toHaveLength(0);
+    });
+    expect(result.current.events.filter((e) => e.eventType === 'DISPATCH_INTERVENTION')).toHaveLength(2);
+
+    unmount();
+    transport.stop();
+  });
+
+  test('after a reload, a new report sorts after a stored log stamped ahead of the device clock', async () => {
+    const db = createTestDb();
+    const ahead = createFieldEvent({
+      nodeNumericId: 1,
+      status: 'DOWN',
+      bufferMinutes: 0,
+      parentHash: 0,
+      hlc: { wallTimeMs: Date.now() + 86_400_000, logicalCounter: 0, actorId: 101 },
+    });
+    await appendEvents([ahead.bytes], { via: 'BROADCAST_CHANNEL' }, db);
+    const transport = createSyncTransport({ db, role: 'HQ', relayUrl: null, createBroadcastChannel: null });
+    await transport.start();
+    const { result, unmount } = rtl.renderHook(() => useDexieBreakerSync({ role: 'HQ', db, transport }));
+    // Load the stored log inside act(): after another test file has torn down its DOM, React's scheduler
+    // no longer flushes updates made outside it. An empty ingest stores nothing and re-reads the database.
+    await rtl.act(async () => {
+      await result.current.actions.ingestEvents([], 'BROADCAST_CHANNEL');
+    });
+    await rtl.waitFor(() => expect(result.current.events).toHaveLength(1));
+
+    await rtl.act(async () => {
+      await result.current.actions.reportNodeStatus({ nodeId: 'pompownia-praga', status: 'DOWN', bufferMinutes: 0 });
+    });
+    await rtl.waitFor(() => expect(result.current.events).toHaveLength(2));
+    expect(result.current.events[0]!.eventId).toBe(ahead.event.eventId);
+
+    unmount();
+    transport.stop();
+  });
+});
+
+describe('useDexieBreakerSync — Hook Lifecycle & T15 Handoffs', () => {
   test('reportNodeStatus -> simulationResult & optimalPlan -> dispatchPlan -> resetDemo', async () => {
     const db = createTestDb();
     const transport = createSyncTransport({
@@ -192,7 +294,7 @@ describe('useBreakerSync — Headless Hook Lifecycle & T15 Handoffs', () => {
     await transport.start();
 
     const { result, unmount } = rtl.renderHook(() =>
-      useBreakerSync({ role: 'HQ', db, transport })
+      useDexieBreakerSync({ role: 'HQ', db, transport })
     );
 
     // Wait for initial nominal baseline
@@ -270,7 +372,7 @@ describe('useBreakerSync — Headless Hook Lifecycle & T15 Handoffs', () => {
       await transport.start();
 
       const { result, unmount } = rtl.renderHook(() =>
-        useBreakerSync({ role: 'HQ', db, transport })
+        useDexieBreakerSync({ role: 'HQ', db, transport })
       );
 
       // Seed GPZ DOWN + Patrol #103 optimistic 40m report
@@ -352,7 +454,7 @@ describe('useBreakerSync — Headless Hook Lifecycle & T15 Handoffs', () => {
     await transport.start();
 
     const { result, unmount } = rtl.renderHook(() =>
-      useBreakerSync({ role: 'HQ', db, transport })
+      useDexieBreakerSync({ role: 'HQ', db, transport })
     );
 
     await rtl.act(async () => {
@@ -411,7 +513,7 @@ describe('useBreakerSync — Headless Hook Lifecycle & T15 Handoffs', () => {
     await transport.start();
 
     const { result, unmount } = rtl.renderHook(() =>
-      useBreakerSync({ role: 'FIELD', db, transport })
+      useDexieBreakerSync({ role: 'FIELD', db, transport })
     );
 
     await rtl.act(async () => {
