@@ -264,6 +264,11 @@ describe('BreakerSync seam over the Dexie implementation (T10a)', () => {
     const transport = createSyncTransport({ db, role: 'HQ', relayUrl: null, createBroadcastChannel: null });
     await transport.start();
     const { result, unmount } = rtl.renderHook(() => useDexieBreakerSync({ role: 'HQ', db, transport }));
+    // Load the stored log inside act(): after another test file has torn down its DOM, React's scheduler
+    // no longer flushes updates made outside it. An empty ingest stores nothing and re-reads the database.
+    await rtl.act(async () => {
+      await result.current.actions.ingestEvents([], 'BROADCAST_CHANNEL');
+    });
     await rtl.waitFor(() => expect(result.current.events).toHaveLength(1));
 
     await rtl.act(async () => {
