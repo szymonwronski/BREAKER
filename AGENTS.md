@@ -24,19 +24,33 @@ Before writing a single line of code, read in this exact order:
 4. **Respect Single-Owner File Boundaries (`docs/ARCHITECTURE.md`):**
    * Only touch files assigned to your task in `docs/TASKS.md`.
    * Import shared types, sample data, and the 28-byte binary codec directly from `contracts/index.ts` — do NOT duplicate interfaces inside `src/`.
-5. **Clean Headless-to-UI Seam (Claude Design Integration):**
+5. **Mandatory Git Branch Isolation & Regular Atomic Commits:**
+   * **Never commit directly to `main`.** Before editing any file, create and work on your task's dedicated branch named `feat/<TASK_ID>-<slug>` (e.g., `git switch -c feat/T02-cascade-engine`).
+   * *Multi-agent local safety:* If multiple agents run concurrently on the **same machine**, use separate Git worktrees (`git worktree add ../breaker-T02 -b feat/T02-cascade-engine`) so agents never switch branches inside a shared working tree.
+   * **Commit early and regularly** after each meaningful milestone (scaffold -> core implementation -> passing unit tests) rather than one giant dump at the end:
+     * Stage **ONLY your owned files** (`git add src/engine/cascade.ts src/engine/__tests__/cascade.test.ts` — **NEVER** run blind `git add -A` or `git add .`).
+     * Use clear conventional commit messages prefixed with your task ID: `feat(T02): implement AND/OR lag-time cascade simulator`.
+     * Never run `git push --force`, `git reset --hard`, or modify `contracts/` without explicit coordinator approval.
+6. **Clean Headless-to-UI Seam (Claude Design Integration):**
    * Humans are designing the visual components for `/hq` and `/field` using **Claude Design** (`docs/DESIGN.md`).
    * Keep **100% of business logic, IndexedDB queries, CRDT conflict math, cascade simulation, and WebSocket/QR/Radio sync** cleanly encapsulated behind pure functions (`src/engine/*`, `src/sync/*`) and a single headless hook `useBreakerSync()` (`src/sync/useBreakerSync.ts`) so visual components stay thin, declarative, and effortless to restyle!
-6. **Mandatory Algorithmic Invariants (Proven in `scripts/spike.ts`):**
+7. **Mandatory Algorithmic Invariants (Proven in `scripts/spike.ts`):**
    * **Pruned Solver:** `src/engine/solver.ts` MUST filter candidate nodes to `canReceiveAsset && failsAtMinute !== null && failsAtMinute <= horizonMinutes` (`0.35 ms` on Warsaw, `5.68 ms` on 132 nodes). NEVER place a `MOBILE_GENERATOR` on a `SUBSTATION_GPZ` (`canReceiveMobileGenerator === false`).
    * **Safety-First Pessimistic CRDT:** Never use naive wall-clock Last-Write-Wins on parallel unmerged leaves (`parentHash` fork). Preserve all competing leaves in `dispute` and evaluate cascades using the **highest severity / lowest buffer** until resolved.
    * **Exact 28-Byte Wire Frames:** Every synced event uses `encodeEventToBytes` / `decodeEventFromBytes` (`PACKET_BYTE_LENGTH === 28`).
+
+8. **Mandatory Automated Testing Policy (No Untested Code):**
+   * **Every task MUST ship with automated tests (`*.test.ts` / `*.test.tsx` run via `bun test`).** Type-checking alone is NOT testing.
+   * Write tests **alongside** implementation covering happy paths, edge cases, corrupted/malformed inputs, and exact `docs/SPEC.md` acceptance criteria (`AC-01`..`AC-12`).
+   * **Run `bun test` + `tsc --noEmit` BEFORE every `git commit`.** Never commit failing tests, `.skip` / `.todo` placeholders, or mocked-out assertions that bypass real `contracts/` logic.
+   * For UI tasks (`T11`–`T13`), include component/interaction smoke tests verifying key state transitions (nominal -> cascade -> hover rescue -> dispatch, and 2-tap offline outbox queueing).
 
 ---
 
 ## Definition of Done for Every Agent Task
 
 Before finishing your task:
-1. `tsc --noEmit` passes with **zero** errors (`strict: true`, `noUncheckedIndexedAccess: true`).
-2. `bun test` (or `node scripts/spike.ts`) passes 100% of unit assertions for your module.
-3. No untracked temporary files or broken imports outside your owned slice.
+1. Automated unit/integration tests exist in your owned `__tests__/*.test.ts(x)` file and **100% pass** via `bun test`.
+2. `tsc --noEmit` passes with **zero** errors (`strict: true`, `noUncheckedIndexedAccess: true`).
+3. All work + tests live on your dedicated `feat/<TASK_ID>-<slug>` branch with clean, atomic commits (`git status` clean, `git log` verified).
+4. No untracked temporary files or edits outside your assigned file ownership boundary.
