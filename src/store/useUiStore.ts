@@ -1,0 +1,135 @@
+/**
+ * BREAKER — Client-Only Tactical UI Store (T10)
+ * Owner: Agent 3 (HQ Cockpit / Claude Design Seam)
+ *
+ * Manages ephemeral UI interaction state for `/hq` and `/field` (scrubber
+ * timeline, 60x playback loop, zone filter, selected node, intervention hover
+ * counterfactual preview, active drawer, and active field crew ID).
+ * Zero persistence, zero business logic.
+ */
+
+import { create } from 'zustand';
+import type { ZoneId } from '../../contracts/index.ts';
+
+export const MAX_SCRUBBER_MINUTE = 240;
+export const PLAYBACK_TICK_MS = 100;
+/** 60× real-time: 1 simulated minute per 16.67 ms = 6 simulated minutes per 100 ms tick. */
+export const PLAYBACK_MINUTES_PER_TICK = 6;
+
+export type ActiveDrawer =
+  | 'NONE'
+  | 'CONFLICT'
+  | 'AIRGAP_IN'
+  | 'TOPOLOGY_IMPORT';
+
+export type CrewActorId = 101 | 102 | 103;
+
+export interface UiState {
+  readonly scrubberMinute: number;
+  readonly isPlaying60x: boolean;
+  readonly selectedZone: ZoneId | 'ALL';
+  readonly selectedNodeId: string | null;
+  readonly isHoveringIntervention: boolean;
+  readonly activeDrawer: ActiveDrawer;
+  readonly activeCrewId: CrewActorId;
+
+  readonly setScrubberMinute: (minute: number) => void;
+  readonly setPlaying60x: (playing: boolean) => void;
+  readonly togglePlaying60x: () => void;
+  readonly setSelectedZone: (zone: ZoneId | 'ALL') => void;
+  readonly setSelectedNodeId: (nodeId: string | null) => void;
+  readonly setIsHoveringIntervention: (hovering: boolean) => void;
+  readonly setActiveDrawer: (drawer: ActiveDrawer) => void;
+  readonly setActiveCrewId: (crewId: CrewActorId) => void;
+  readonly resetUi: () => void;
+}
+
+function clampScrubber(minute: number): number {
+  if (!Number.isFinite(minute)) return 0;
+  return Math.min(MAX_SCRUBBER_MINUTE, Math.max(0, Math.round(minute)));
+}
+
+let playbackTimer: ReturnType<typeof setInterval> | null = null;
+
+function clearPlaybackTimer(): void {
+  if (playbackTimer !== null) {
+    clearInterval(playbackTimer);
+    playbackTimer = null;
+  }
+}
+
+export const useUiStore = create<UiState>((set, get) => ({
+  scrubberMinute: 0,
+  isPlaying60x: false,
+  selectedZone: 'ALL',
+  selectedNodeId: null,
+  isHoveringIntervention: false,
+  activeDrawer: 'NONE',
+  activeCrewId: 102,
+
+  setScrubberMinute(minute) {
+    set({ scrubberMinute: clampScrubber(minute) });
+  },
+
+  setPlaying60x(playing) {
+    clearPlaybackTimer();
+    if (!playing) {
+      set({ isPlaying60x: false });
+      return;
+    }
+
+    // If user hits Play while already at the end of the 4h horizon, restart from T=0.
+    if (get().scrubberMinute >= MAX_SCRUBBER_MINUTE) {
+      set({ scrubberMinute: 0, isPlaying60x: true });
+    } else {
+      set({ isPlaying60x: true });
+    }
+
+    playbackTimer = setInterval(() => {
+      const current = get().scrubberMinute;
+      const next = current + PLAYBACK_MINUTES_PER_TICK;
+      if (next >= MAX_SCRUBBER_MINUTE) {
+        clearPlaybackTimer();
+        set({ scrubberMinute: MAX_SCRUBBER_MINUTE, isPlaying60x: false });
+      } else {
+        set({ scrubberMinute: next });
+      }
+    }, PLAYBACK_TICK_MS);
+  },
+
+  togglePlaying60x() {
+    get().setPlaying60x(!get().isPlaying60x);
+  },
+
+  setSelectedZone(zone) {
+    set({ selectedZone: zone });
+  },
+
+  setSelectedNodeId(nodeId) {
+    set({ selectedNodeId: nodeId });
+  },
+
+  setIsHoveringIntervention(hovering) {
+    set({ isHoveringIntervention: hovering });
+  },
+
+  setActiveDrawer(drawer) {
+    set({ activeDrawer: drawer });
+  },
+
+  setActiveCrewId(crewId) {
+    set({ activeCrewId: crewId });
+  },
+
+  resetUi() {
+    clearPlaybackTimer();
+    set({
+      scrubberMinute: 0,
+      isPlaying60x: false,
+      selectedZone: 'ALL',
+      selectedNodeId: null,
+      isHoveringIntervention: false,
+      activeDrawer: 'NONE',
+    });
+  },
+}));
