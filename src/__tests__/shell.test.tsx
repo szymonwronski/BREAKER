@@ -13,6 +13,9 @@ GlobalRegistrator.register({ url: 'http://localhost/' })
 const rtl = await import('@testing-library/react')
 const router = await import('react-router-dom')
 const { appRoutes } = await import('../App.tsx')
+const { BreakerSyncProvider } = await import('../sync/BreakerSyncProvider.tsx')
+const { createMemoryBreakerSync } = await import('../sync/memoryBreakerSync.ts')
+const { roleForPath } = await import('../sync/createBreakerSync.ts')
 
 afterEach(() => rtl.cleanup())
 
@@ -22,7 +25,13 @@ afterAll(async () => {
 
 function renderAt(path: string) {
   const memoryRouter = router.createMemoryRouter(appRoutes, { initialEntries: [path] })
-  rtl.render(<router.RouterProvider router={memoryRouter} />)
+  // The pages read useBreakerSync(); an empty in-memory log keeps these tests off IndexedDB and the network.
+  const implementation = createMemoryBreakerSync({ role: roleForPath(path) })
+  rtl.render(
+    <BreakerSyncProvider implementation={implementation}>
+      <router.RouterProvider router={memoryRouter} />
+    </BreakerSyncProvider>,
+  )
   return memoryRouter
 }
 

@@ -1,0 +1,225 @@
+import { useRef, type KeyboardEvent, type PointerEvent } from 'react'
+import { MAX_SCRUBBER_MINUTE, useUiStore } from '../store/useUiStore.ts'
+import { useBreakerSync } from '../sync/useBreakerSync.ts'
+import { cx, MINUTES_PER_CELL, PixelIcon, RUNWAY_CELLS } from '../ui/index.ts'
+
+const UPPER = 'font-mono uppercase tracking-[0.04em]'
+const TAG = `${UPPER} text-[12px] font-medium`
+const AXIS_LABEL = 'absolute top-9 whitespace-nowrap font-mono text-[11px] leading-3.5 text-text-3'
+/** T0 of every scenario (docs/DEMO.md). */
+const T0_MINUTES_OF_DAY = 18 * 60
+
+/** `T+00m`, `T+90m`: the playhead keeps two digits. */
+// eslint-disable-next-line react-refresh/only-export-components
+export function formatPlayhead(minute: number): string {
+  return `T+${String(minute).padStart(2, '0')}m`
+}
+
+/** Wall clock at a scrubber minute: `19:30`. */
+// eslint-disable-next-line react-refresh/only-export-components
+export function clockAt(minute: number): string {
+  const total = (T0_MINUTES_OF_DAY + minute) % (24 * 60)
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
+}
+
+const pct = (minute: number) => `${((minute / MAX_SCRUBBER_MINUTE) * 100).toFixed(4)}%`
+
+/** The forecast the cockpit shows: the counterfactual while the plan is previewed. */
+function useShownResult() {
+  const { simulationResult, previewResult } = useBreakerSync()
+  return useUiStore((s) => s.isHoveringIntervention) ? previewResult : simulationResult
+}
+
+function FailureMarker({ minute }: { minute: number }) {
+  return (
+    <span data-component="FailureMarker" data-minute={minute} className="absolute top-0.5" style={{ left: `calc(${pct(minute)} - 7px)` }}>
+      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 7 7" className="pixelated block flex-none">
+        <path d="M3 0h1v1h-1zM2 1h3v1h-3zM1 2h2v1h-2zM4 2h2v1h-2zM0 3h2v1h-2zM3 3h1v1h-1zM5 3h2v1h-2zM1 4h2v1h-2zM4 4h2v1h-2zM2 5h3v1h-3zM3 6h1v1h-1z" fill="#ff6b2c" />
+      </svg>
+    </span>
+  )
+}
+
+function PlayheadThumb({ minute }: { minute: number }) {
+  return (
+    <span
+      data-component="PlayheadThumb"
+      data-state={minute === 0 ? 'now' : 'scrubbed'}
+      className="pointer-events-none absolute -top-0.5 flex -translate-x-1/2 flex-col items-center"
+      style={{ left: pct(minute) }}
+    >
+      <span className="whitespace-nowrap bg-text px-[5px] py-px font-mono text-[11px] leading-3.5 text-canvas">{formatPlayhead(minute)}</span>
+      <svg aria-hidden="true" width="10" height="5" viewBox="0 0 10 5" className="pixelated block">
+        <path d="M0 0h10v1h-1v1h-1v1h-1v1h-1v1h-2v-1h-1v-1h-1v-1h-1v-1h-1z" fill="#ecebe4" />
+      </svg>
+      <span className="h-4 w-0.5 bg-text" />
+    </span>
+  )
+}
+
+function TimelineScrubber() {
+  const { instance } = useBreakerSync()
+  const result = useShownResult()
+  const minute = useUiStore((s) => s.scrubberMinute)
+  const setScrubberMinute = useUiStore((s) => s.setScrubberMinute)
+  const setPlaying60x = useUiStore((s) => s.setPlaying60x)
+  const trackRef = useRef<HTMLDivElement>(null)
+
+  const blackout = result.commsBlackoutHorizonMinute
+  const blackoutCell = blackout === null ? RUNWAY_CELLS : Math.floor(blackout / MINUTES_PER_CELL)
+  const elapsedCells = Math.ceil(minute / MINUTES_PER_CELL)
+  const shownIds = new Set(instance.nodes.filter((n) => n.type !== 'BACKUP_SOURCE').map((n) => n.id))
+  const markers = [
+    ...new Set(
+      result.urgencyQueue
+        .filter((f) => shownIds.has(f.nodeId) && f.failsAtMinute !== null && f.failsAtMinute > 0 && f.failsAtMinute < MAX_SCRUBBER_MINUTE)
+        .map((f) => f.failsAtMinute!),
+    ),
+  ]
+  // The label moves clear of the playhead when it sits just past the blackout start (hq-5).
+  const labelOffset = blackout !== null && minute > blackout - 5 && minute < blackout + 40 ? 84 : 12
+
+  const seek = (clientX: number) => {
+    const rect = trackRef.current?.getBoundingClientRect()
+    if (!rect || rect.width === 0) return
+    setScrubberMinute(((clientX - rect.left) / rect.width) * MAX_SCRUBBER_MINUTE)
+  }
+  const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    setPlaying60x(false)
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+    seek(event.clientX)
+  }
+  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) seek(event.clientX)
+  }
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = event.shiftKey ? 60 : MINUTES_PER_CELL
+    const keys: Record<string, number> = {
+      ArrowLeft: minute - step,
+      ArrowDown: minute - step,
+      ArrowRight: minute + step,
+      ArrowUp: minute + step,
+      Home: 0,
+      End: MAX_SCRUBBER_MINUTE,
+    }
+    const target = keys[event.key]
+    if (target === undefined) return
+    event.preventDefault()
+    setPlaying60x(false)
+    setScrubberMinute(target)
+  }
+
+  return (
+    <div
+      ref={trackRef}
+      role="slider"
+      tabIndex={0}
+      aria-label="Oś czasu prognozy"
+      aria-valuemin={0}
+      aria-valuemax={MAX_SCRUBBER_MINUTE}
+      aria-valuenow={minute}
+      aria-valuetext={formatPlayhead(minute)}
+      data-component="TimelineScrubber"
+      data-state={minute === 0 ? 'now' : 'scrubbed'}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onKeyDown={onKeyDown}
+      className="relative h-13 min-w-0 flex-auto cursor-ew-resize touch-none select-none"
+    >
+      <div aria-hidden="true" className="absolute inset-x-0 top-5.5 grid h-2 grid-cols-24 gap-0.5">
+        {Array.from({ length: RUNWAY_CELLS }, (_, i) => (
+          <span
+            key={i}
+            data-blackout={i >= blackoutCell ? '' : undefined}
+            data-elapsed={i < elapsedCells && i < blackoutCell ? '' : undefined}
+            className={cx(i >= blackoutCell ? 'brk-stripes--alert opacity-70' : i < elapsedCells ? 'bg-text/42' : 'bg-line-2')}
+          />
+        ))}
+      </div>
+      {blackout !== null && (
+        <span
+          className={cx(UPPER, 'absolute top-px whitespace-nowrap text-[11px] leading-3.5 text-alert')}
+          style={{ left: `calc(${pct(blackout)} + ${labelOffset}px)` }}
+        >
+          Zanik GSM
+        </span>
+      )}
+      <span className={AXIS_LABEL} style={{ left: 0 }}>T0 {clockAt(0)}</span>
+      {[1, 2, 3].map((h) => (
+        <span key={h} className={cx(AXIS_LABEL, '-translate-x-1/2')} style={{ left: pct(h * 60) }}>+{h}h</span>
+      ))}
+      <span className={cx(AXIS_LABEL, '-translate-x-full')} style={{ left: '100%' }}>+4h</span>
+      {markers.map((m) => <FailureMarker key={m} minute={m} />)}
+      <PlayheadThumb minute={minute} />
+    </div>
+  )
+}
+
+/** Bottom bar: 60× playback and the 4 h timeline (24 × 10 min). */
+export function FutureScrubber() {
+  const playing = useUiStore((s) => s.isPlaying60x)
+  const togglePlaying60x = useUiStore((s) => s.togglePlaying60x)
+  return (
+    <div className="flex h-18 flex-none items-center gap-10 border-t border-line bg-canvas pr-8 pl-5">
+      <button
+        type="button"
+        aria-label="Odtwórz prognozę 60×"
+        aria-pressed={playing}
+        data-component="PlayButton"
+        data-state={playing ? 'playing' : 'paused'}
+        onClick={togglePlaying60x}
+        className={cx(
+          UPPER,
+          'inline-flex h-10 flex-none cursor-pointer items-center gap-2.5 border bg-transparent px-3.5 text-[12px] text-text',
+          playing ? 'border-text' : 'border-line-2',
+        )}
+      >
+        <PixelIcon name="play" size={10} />
+        60×
+      </button>
+      <TimelineScrubber />
+    </div>
+  )
+}
+
+/** Above the map while the playhead is off T0: which minute the map shows, and the way back. */
+export function ScrubPreviewBanner() {
+  const { instance } = useBreakerSync()
+  const result = useShownResult()
+  const minute = useUiStore((s) => s.scrubberMinute)
+  const setScrubberMinute = useUiStore((s) => s.setScrubberMinute)
+  const setPlaying60x = useUiStore((s) => s.setPlaying60x)
+  if (minute === 0) return null
+
+  const blackout = result.commsBlackoutHorizonMinute
+  const zone = instance.zones.find((z) => z.id === result.commsBlackoutZone)
+  const gsmLost = blackout !== null && minute >= blackout
+  const zoneLabel = zone ? `strefa ${zone.name.split(/[-\s/]/)[0]}` : 'strefa'
+
+  return (
+    <div
+      role="status"
+      data-component="ScrubPreviewBanner"
+      data-state={`t+${minute}`}
+      className="flex h-12 flex-none items-center justify-between gap-4 border-b border-alert bg-alert/12 px-5"
+    >
+      <span className={cx(TAG, 'flex items-center gap-3 leading-4 text-alert')}>
+        <span aria-hidden="true" className="block size-3.5 bg-[repeating-linear-gradient(135deg,var(--brk-alert)_0_2px,transparent_2px_4px)]" />
+        Podgląd symulacji: {formatPlayhead(minute)} ({clockAt(minute)}){gsmLost && ` — ${zoneLabel} bez łączności GSM`}
+      </span>
+      <button
+        type="button"
+        data-component="ReturnToNowButton"
+        data-state="default"
+        onClick={() => {
+          setPlaying60x(false)
+          setScrubberMinute(0)
+        }}
+        className={cx(TAG, 'inline-flex h-8 flex-none cursor-pointer items-center gap-2 border border-text bg-canvas px-3 text-text')}
+      >
+        <PixelIcon name="back" size={10} />
+        Wróć do teraz (T+00m)
+      </button>
+    </div>
+  )
+}
