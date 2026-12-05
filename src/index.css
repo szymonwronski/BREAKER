@@ -1,68 +1,87 @@
+@import 'tailwindcss';
+
+/* Design tokens (docs/DESIGN.md §2). Exposed as Tailwind utilities: bg-canvas, text-sig-critical, border-hairline, ... */
+@theme {
+  /* Surfaces */
+  --color-canvas: #05070a;
+  --color-oled: #000000;
+  --color-panel: #0b0f14;
+  --color-elevated: #111822;
+  --color-hairline: #1e293b;
+  --color-active: #334155;
+
+  /* Typography */
+  --color-fg: #f8fafc;
+  --color-fg-secondary: #94a3b8;
+  --color-fg-muted: #475569;
+
+  /* Tactical signal semantics */
+  --color-sig-nominal: #10b981;
+  --color-sig-backup: #f59e0b;
+  --color-sig-critical: #ef4444;
+  --color-sig-rescued: #38bdf8;
+  --color-sig-conflict: #e879f9;
+
+  /* Map geography */
+  --color-map-land: #070a0f;
+  --color-map-district-stroke: #131c2b;
+  --color-map-vistula: #0c192c;
+  --color-map-arterial: #111824;
+
+  /* Local/system fonts only — no external font requests */
+  --font-sans: 'IBM Plex Sans', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', 'IBM Plex Mono', 'Cascadia Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Industrial corners */
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+}
+
+/* Original DESIGN.md token names, so pasted Claude Design CSS works unchanged. */
 :root {
-  font-family: system-ui, Avenir, Helvetica, Arial, sans-serif;
-  line-height: 1.5;
-  font-weight: 400;
+  --bg-canvas: #05070A;
+  --bg-field-oled: #000000;
+  --bg-panel: #0B0F14;
+  --bg-elevated: #111822;
+  --border-hairline: #1E293B;
+  --border-active: #334155;
 
-  color-scheme: light dark;
-  color: rgba(255, 255, 255, 0.87);
-  background-color: #242424;
+  --text-primary: #F8FAFC;
+  --text-secondary: #94A3B8;
+  --text-muted: #475569;
 
+  --sig-nominal: #10B981;
+  --sig-backup: #F59E0B;
+  --sig-critical: #EF4444;
+  --sig-rescued: #38BDF8;
+  --sig-conflict: #E879F9;
+
+  --map-land: #070A0F;
+  --map-district-stroke: #131C2B;
+  --map-vistula: #0C192C;
+  --map-arterial: #111824;
+
+  color-scheme: dark;
+  font-family: var(--font-sans);
+  color: var(--text-primary);
+  background-color: var(--bg-canvas);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-a {
-  font-weight: 500;
-  color: #646cff;
-  text-decoration: inherit;
-}
-a:hover {
-  color: #535bf2;
-}
-
 body {
   margin: 0;
-  display: flex;
-  place-items: center;
-  min-width: 320px;
-  min-height: 100vh;
+  min-height: 100dvh;
+  background-color: var(--bg-canvas);
 }
 
-h1 {
-  font-size: 3.2em;
-  line-height: 1.1;
+#root {
+  min-height: 100dvh;
 }
 
-button {
-  border-radius: 8px;
-  border: 1px solid transparent;
-  padding: 0.6em 1.2em;
-  font-size: 1em;
-  font-weight: 500;
-  font-family: inherit;
-  background-color: #1a1a1a;
-  cursor: pointer;
-  transition: border-color 0.25s;
-}
-button:hover {
-  border-color: #646cff;
-}
-button:focus,
-button:focus-visible {
-  outline: 4px auto -webkit-focus-ring-color;
-}
-
-@media (prefers-color-scheme: light) {
-  :root {
-    color: #213547;
-    background-color: #ffffff;
-  }
-  a:hover {
-    color: #747bff;
-  }
-  button {
-    background-color: #f9f9f9;
-  }
+@utility tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
