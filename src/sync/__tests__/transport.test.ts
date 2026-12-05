@@ -28,6 +28,8 @@ import {
   relayHttpUrl,
   resetDemoEverywhere,
   routeDbName,
+  type BreakerSyncTransport,
+  type IncomingFrames,
   type SyncTransportManager,
   type SyncTransportOptions,
   type WebSocketLike,
@@ -654,5 +656,139 @@ describe('telemetry and reset', () => {
     expect(await resetDemoEverywhere({ dbs: [hqDb], relayUrl: 'ws://127.0.0.1:1', fetch: failingFetch })).toEqual({
       relayReset: false,
     })
+  })
+})
+
+/* ============================================================================
+ * API for the BreakerSync implementation (T10b)
+ * ========================================================================== */
+
+describe('BreakerSync API', () => {
+  /** What a listener saw, minus the event objects (compared by id). */
+  const summary = (incoming: IncomingFrames) => ({
+    byteLength: incoming.bytes.byteLength,
+    via: incoming.via,
+    inserted: incoming.inserted.map((e) => e.eventId).sort(),
+    duplicates: [...incoming.duplicateEventIds],
+    rejected: incoming.rejected.length,
+  })
+
+  test('the manager satisfies BreakerSyncTransport; aliases are the same functions', () => {
+    const m = manager({ db: routeDb('field'), role: 'FIELD', createBroadcastChannel: null })
+    const port: BreakerSyncTransport = m
+    expect(port.sendOutbox).toBe(m.flush)
+    expect(port.trigger2gBlip).toBe(m.triggerTwoSecond2gBlip)
+    expect(port.getSnapshot()).toMatchObject({ simulatedOffline: false, lastSyncedByteCount: 0, lastTransportUsed: null })
+  })
+
+  test('incoming frames from another tab: once per new batch, never for local events', async () => {
+    const fieldDb = routeDb('field')
+    const hqDb = routeDb('hq')
+    const hq = manager({ db: hqDb, role: 'HQ' })
+    const field = manager({ db: fieldDb, role: 'FIELD', simulatedOffline: true })
+    const atHq: IncomingFrames[] = []
+    const atField: IncomingFrames[] = []
+    hq.subscribeIncomingFrames((incoming) => atHq.push(incoming))
+    field.subscribeIncomingFrames((incoming) => atField.push(incoming))
+    await hq.start()
+    await field.start()
+
+    await appendEvents([DEMO_EVENT_1_GPZ_DOWN, DEMO_EVENT_2A_PUMP_OPTIMISTIC], {}, fieldDb)
+    await field.sendOutbox()
+    await settle()
+    expect(atHq).toEqual([]) // offline: nothing left the field tab
+
+    const blip = await field.trigger2gBlip(150)
+    expect(blip).toEqual({ sentBytes: 56, receivedBytes: 0, transportsUsed: ['BROADCAST_CHANNEL'] })
+    await hq.whenIdle()
+    expect(atHq.map(summary)).toEqual([
+      {
+        byteLength: 56,
+        via: 'BROADCAST_CHANNEL',
+        inserted: ids([DEMO_EVENT_1_GPZ_DOWN, DEMO_EVENT_2A_PUMP_OPTIMISTIC]),
+        duplicates: [],
+        rejected: 0,
+      },
+    ])
+    // `bytes` are the exact wire frames, in the same order as `inserted`.
+    expect(atHq[0]!.bytes).toEqual(encodeBatchToBytes(atHq[0]!.inserted))
+    expect(atField).toEqual([]) // the sender never hears its own events
+  })
+
+  test('a batch of pure duplicates is not reported; a mixed batch reports only the new event', async () => {
+    const fieldDb = routeDb('field')
+    const hqDb = routeDb('hq')
+    await appendEvents([DEMO_EVENT_1_GPZ_DOWN], { via: 'QR_AIRGAP' }, hqDb)
+    const hq = manager({ db: hqDb, role: 'HQ' })
+    const field = manager({ db: fieldDb, role: 'FIELD' })
+    const atHq: IncomingFrames[] = []
+    hq.subscribeIncomingFrames((incoming) => atHq.push(incoming))
+    await hq.start()
+    await field.start()
+
+    await appendEvents([DEMO_EVENT_1_GPZ_DOWN], {}, fieldDb)
+    await field.sendOutbox()
+    await waitFor(() => field.getSnapshot().outboxEventCount === 0) // HQ acked the duplicate
+    await hq.whenIdle()
+    expect(atHq).toEqual([])
+
+    await appendEvents([DEMO_EVENT_2B_PUMP_DEAD_CONFLICT], {}, fieldDb)
+    await field.sendOutbox()
+    await waitFor(() => atHq.length === 1)
+    expect(summary(atHq[0]!)).toMatchObject({
+      inserted: [DEMO_EVENT_2B_PUMP_DEAD_CONFLICT.eventId],
+      via: 'BROADCAST_CHANNEL',
+    })
+  })
+
+  test('incoming frames from the real relay report WEBSOCKET_LAN_LTE', async () => {
+    const relay = startRelay()
+    const fieldDb = routeDb('field')
+    const hqDb = routeDb('hq')
+    const hq = manager({ db: hqDb, role: 'HQ', relayUrl: relay.url, createBroadcastChannel: null })
+    const field = manager({ db: fieldDb, role: 'FIELD', relayUrl: relay.url, createBroadcastChannel: null })
+    const atHq: IncomingFrames[] = []
+    hq.subscribeIncomingFrames((incoming) => atHq.push(incoming))
+    await hq.start()
+    await field.start()
+    await waitFor(() => hq.getSnapshot().relayState === 'OPEN' && field.getSnapshot().relayState === 'OPEN')
+
+    await appendEvents([DEMO_EVENT_1_GPZ_DOWN], {}, fieldDb)
+    await field.sendOutbox()
+    await waitFor(() => atHq.length === 1)
+    expect(summary(atHq[0]!)).toEqual({
+      byteLength: 28,
+      via: 'WEBSOCKET_LAN_LTE',
+      inserted: [DEMO_EVENT_1_GPZ_DOWN.eventId],
+      duplicates: [],
+      rejected: 0,
+    })
+    expect(hq.getSnapshot()).toMatchObject({ lastSyncedByteCount: 28, lastTransportUsed: 'WEBSOCKET_LAN_LTE' })
+  })
+
+  test('unsubscribe stops notifications; a throwing listener does not block sync or other listeners', async () => {
+    const { m, db, sockets } = fakeRelayManager()
+    const seen: string[] = []
+    const unsubscribe = m.subscribeIncomingFrames(() => seen.push('first'))
+    m.subscribeIncomingFrames(() => {
+      throw new Error('listener boom')
+    })
+    m.subscribeIncomingFrames(() => seen.push('third'))
+    await m.start()
+    sockets[0]!.open()
+
+    const one = encodeBatchToBytes([DEMO_EVENT_1_GPZ_DOWN])
+    sockets[0]!.receive({ type: 'DELTA_BATCH', packetsBase64: bytesToBase64(one), byteLength: 28, eventCount: 1 })
+    await m.whenIdle()
+    expect(seen).toEqual(['first', 'third'])
+    expect(m.getSnapshot().lastError).toBe('listener boom')
+    expect(await eventCount(db)).toBe(1)
+
+    unsubscribe()
+    const two = encodeBatchToBytes([DEMO_EVENT_2A_PUMP_OPTIMISTIC])
+    sockets[0]!.receive({ type: 'DELTA_BATCH', packetsBase64: bytesToBase64(two), byteLength: 28, eventCount: 1 })
+    await m.whenIdle()
+    expect(seen).toEqual(['first', 'third', 'third'])
+    expect(await eventCount(db)).toBe(2)
   })
 })

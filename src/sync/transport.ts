@@ -15,11 +15,16 @@
  *  - The relay is opt-in (`relayUrl: null` by default): connecting to a relay that is not running
  *    shows up as a failed request, and AC-01 requires zero after an offline F5.
  *  - `/hq` and `/field` use separate databases (`openRouteDb`), so events cross tabs only here.
+ *
+ * A BreakerSync implementation drives it through `BreakerSyncTransport` (below): frames go in
+ * through the `ingest` option, `subscribeIncomingFrames` reports what was newly stored,
+ * `sendOutbox` / `setSimulatedOffline` / `trigger2gBlip` are the stage actions, and
+ * `getSnapshot()` carries `simulatedOffline`, `lastSyncedByteCount` and `lastTransportUsed`.
  */
 
 import type { DexieOptions } from 'dexie'
 import { PACKET_BYTE_LENGTH } from '../../contracts/index.ts'
-import type { RelayClientMessage, TransportChannel } from '../../contracts/index.ts'
+import type { BreakerEvent, RelayClientMessage, TransportChannel } from '../../contracts/index.ts'
 import {
   BreakerDexieDb,
   appendEvents,
@@ -210,14 +215,36 @@ export interface BlipResult {
   readonly transportsUsed: readonly TransportChannel[]
 }
 
+/** A batch of remote 28-byte frames that the `ingest` funnel stored at least one new event from. */
+export interface IncomingFrames {
+  /** The frames exactly as they arrived (N × 28 B). */
+  readonly bytes: Uint8Array
+  readonly via: TransportChannel
+  /** Events stored for the first time, in wire order. Never empty. */
+  readonly inserted: readonly BreakerEvent[]
+  readonly duplicateEventIds: readonly string[]
+  readonly rejected: AppendResult['rejected']
+}
+
+export type IncomingFramesListener = (incoming: IncomingFrames) => void
+
 export interface SyncTransportManager {
   start(): Promise<void>
   stop(): void
   setSimulatedOffline(offline: boolean): void
   /** Act I: online for `durationMs` (default 2 s), then offline again. No-op window if already online. */
   triggerTwoSecond2gBlip(durationMs?: number): Promise<BlipResult>
+  /** Same as `triggerTwoSecond2gBlip`, under the BreakerSync action name. */
+  trigger2gBlip(durationMs?: number): Promise<BlipResult>
   /** Offer the outbox to every live transport (call after storing a local event). */
   flush(): Promise<void>
+  /** Same as `flush`, under the name BreakerSync uses. */
+  sendOutbox(): Promise<void>
+  /**
+   * Called after remote frames (relay or another tab) were stored with at least one new event.
+   * Never called for local events, pure duplicates, or while offline (nothing is received then).
+   */
+  subscribeIncomingFrames(listener: IncomingFramesListener): () => void
   /** Wipe both route databases (+ relay) and tell other tabs to refresh. */
   resetDemo(dbs?: readonly BreakerDexieDb[]): Promise<{ relayReset: boolean }>
   /** Resolves when every queued sync task has finished (tests, telemetry refresh). */
@@ -225,6 +252,25 @@ export interface SyncTransportManager {
   getSnapshot(): SyncTelemetry
   subscribe(listener: () => void): () => void
 }
+
+/**
+ * The part of the manager a BreakerSync implementation (T10b) calls. Telemetry for the top bar
+ * is `getSnapshot().simulatedOffline`, `.lastSyncedByteCount` and `.lastTransportUsed`;
+ * `subscribe` fires whenever any of them change.
+ */
+export type BreakerSyncTransport = Pick<
+  SyncTransportManager,
+  | 'start'
+  | 'stop'
+  | 'sendOutbox'
+  | 'setSimulatedOffline'
+  | 'trigger2gBlip'
+  | 'resetDemo'
+  | 'subscribeIncomingFrames'
+  | 'subscribe'
+  | 'getSnapshot'
+  | 'whenIdle'
+>
 
 /* ------------------------------------------------- BroadcastChannel protocol */
 
@@ -305,6 +351,7 @@ export function createSyncTransport(options: SyncTransportOptions): SyncTranspor
   let relayHelloSent = false
   let tasks: Promise<void> = Promise.resolve()
   const listeners = new Set<() => void>()
+  const frameListeners = new Set<IncomingFramesListener>()
   /** Transports that moved bytes during the current blip window (`null` outside a blip). */
   let blipTransports: Set<TransportChannel> | null = null
 
@@ -364,6 +411,27 @@ export function createSyncTransport(options: SyncTransportOptions): SyncTranspor
     })
   }
 
+  /** Telemetry + `subscribeIncomingFrames` for one remote batch that went through `ingest`. */
+  const received = (bytes: Uint8Array, via: TransportChannel, result: AppendResult) => {
+    recordReceived(result.inserted.length, via)
+    if (result.rejected.length > 0) update({ lastError: `${via} frames rejected: ${result.rejected[0]!.reason}` })
+    if (result.inserted.length === 0) return
+    const incoming: IncomingFrames = {
+      bytes,
+      via,
+      inserted: result.inserted,
+      duplicateEventIds: result.duplicateEventIds,
+      rejected: result.rejected,
+    }
+    for (const listener of [...frameListeners]) {
+      try {
+        listener(incoming)
+      } catch (err) {
+        update({ lastError: errorMessage(err) })
+      }
+    }
+  }
+
   const refreshOutbox = async () => {
     const packets = await getUnsyncedPackets(db)
     update({ outboxEventCount: packets.eventIds.length, outboxByteLength: packets.byteLength })
@@ -421,9 +489,7 @@ export function createSyncTransport(options: SyncTransportOptions): SyncTranspor
       if (bytes.byteLength === 0) return
       void enqueue(async () => {
         if (!online()) return
-        const result = await ingest(bytes, 'WEBSOCKET_LAN_LTE')
-        recordReceived(result.inserted.length, 'WEBSOCKET_LAN_LTE')
-        if (result.rejected.length > 0) update({ lastError: `Relay frames rejected: ${result.rejected[0]!.reason}` })
+        received(bytes, 'WEBSOCKET_LAN_LTE', await ingest(bytes, 'WEBSOCKET_LAN_LTE'))
       })
       return
     }
@@ -526,7 +592,7 @@ export function createSyncTransport(options: SyncTransportOptions): SyncTranspor
         if (msg.to !== null && msg.to !== clientId) return
         void enqueue(async () => {
           const result = await ingest(msg.bytes, 'BROADCAST_CHANNEL')
-          recordReceived(result.inserted.length, 'BROADCAST_CHANNEL')
+          received(msg.bytes, 'BROADCAST_CHANNEL', result)
           const stored = [...result.inserted.map((event) => event.eventId), ...result.duplicateEventIds]
           if (stored.length > 0 && online()) post({ v: 1, kind: 'ACK', from: clientId, to: msg.from, eventIds: stored })
         })
@@ -597,6 +663,37 @@ export function createSyncTransport(options: SyncTransportOptions): SyncTranspor
     }
   }
 
+  const subscribeIncomingFrames = (listener: IncomingFramesListener) => {
+    frameListeners.add(listener)
+    return () => {
+      frameListeners.delete(listener)
+    }
+  }
+
+  const triggerTwoSecond2gBlip = async (durationMs = BLIP_DURATION_MS): Promise<BlipResult> => {
+    const sentBefore = snapshot.totalSentBytes
+    const receivedBefore = snapshot.totalReceivedBytes
+    const used = new Set<TransportChannel>()
+    blipTransports = used
+    const wasOffline = offline
+    update({ blipActive: true })
+    try {
+      if (wasOffline) setSimulatedOffline(false)
+      else void flush()
+      await wait(Math.max(0, durationMs))
+      await tasks
+    } finally {
+      if (wasOffline) setSimulatedOffline(true)
+      blipTransports = null
+      update({ blipActive: false })
+    }
+    return {
+      sentBytes: snapshot.totalSentBytes - sentBefore,
+      receivedBytes: snapshot.totalReceivedBytes - receivedBefore,
+      transportsUsed: [...used].sort(),
+    }
+  }
+
   return {
     async start() {
       if (started) return
@@ -623,32 +720,10 @@ export function createSyncTransport(options: SyncTransportOptions): SyncTranspor
     },
 
     setSimulatedOffline,
-
-    async triggerTwoSecond2gBlip(durationMs = BLIP_DURATION_MS) {
-      const sentBefore = snapshot.totalSentBytes
-      const receivedBefore = snapshot.totalReceivedBytes
-      const used = new Set<TransportChannel>()
-      blipTransports = used
-      const wasOffline = offline
-      update({ blipActive: true })
-      try {
-        if (wasOffline) setSimulatedOffline(false)
-        else void flush()
-        await wait(Math.max(0, durationMs))
-        await tasks
-      } finally {
-        if (wasOffline) setSimulatedOffline(true)
-        blipTransports = null
-        update({ blipActive: false })
-      }
-      return {
-        sentBytes: snapshot.totalSentBytes - sentBefore,
-        receivedBytes: snapshot.totalReceivedBytes - receivedBefore,
-        transportsUsed: [...used].sort(),
-      }
-    },
-
+    triggerTwoSecond2gBlip,
+    trigger2gBlip: triggerTwoSecond2gBlip,
     flush,
+    sendOutbox: flush,
 
     async resetDemo(dbs) {
       clearRelayState()
@@ -680,5 +755,6 @@ export function createSyncTransport(options: SyncTransportOptions): SyncTranspor
     },
 
     subscribe,
+    subscribeIncomingFrames,
   }
 }
