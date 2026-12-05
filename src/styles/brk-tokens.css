@@ -63,6 +63,8 @@
   /* Added: used by the design screens, not named in design/tokens.css */
   --brk-rescue-ink: #0e3a47; /* Meta text on the commit switch (hq-3 DispatchButton) */
   --brk-scrim: rgba(0,0,0,0.74); /* Modal scrim (hq-4, stage-chaos-and-import) */
+  --brk-disabled-bg: #1c1c1c; /* Muted disabled Switch background */
+  --brk-disabled-fg: #555e70; /* Muted disabled Switch border/text/brackets */
 }
 
 @layer base {
@@ -123,4 +125,13 @@
 
   /* Pixel art and portraits */
   .pixelated { image-rendering: pixelated; shape-rendering: crispEdges; }
+
+  /* Muted neutral disabled Switch (overrides alert/neutral/commit fills cleanly) */
+  .brk-switch:disabled {
+    background: var(--brk-disabled-bg);
+    color: var(--brk-disabled-fg);
+    border-color: var(--brk-disabled-fg);
+    --brk-bracket: var(--brk-disabled-fg);
+    cursor: not-allowed;
+  }
 }
