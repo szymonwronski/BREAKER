@@ -7,14 +7,16 @@ import type {
 } from '../../contracts/index.ts'
 import type { CrewActorId } from '../store/useUiStore.ts'
 import type { PixelIconName, ShapeState } from '../ui/index.ts'
+import dyzurnyAvatar from '../../design/assets/personas/avatar48-dyzurny.png'
 import energetykAvatar from '../../design/assets/personas/avatar48-energetyk.png'
+import lekarzAvatar from '../../design/assets/personas/avatar48-lekarz.png'
 import technikAvatar from '../../design/assets/personas/avatar48-technik.png'
 
 export interface CrewProfile {
   readonly id: CrewActorId
   readonly title: string
   readonly unit: string
-  readonly avatarUrl: string | null
+  readonly avatarUrl: string
   readonly badgeCode: string
 }
 
@@ -36,14 +38,26 @@ export const FIELD_CREWS: readonly CrewProfile[] = [
   {
     id: 103,
     title: 'Patrol #103',
-    unit: 'Uliczny',
-    avatarUrl: null,
+    unit: 'Inspekcja',
+    avatarUrl: dyzurnyAvatar,
     badgeCode: '#103',
+  },
+  {
+    id: 104,
+    title: 'Dyżurny SOR #104',
+    unit: 'Szpital',
+    avatarUrl: lekarzAvatar,
+    badgeCode: '#104',
   },
 ]
 
 export function getCrewProfile(crewId: CrewActorId): CrewProfile {
   return FIELD_CREWS.find((c) => c.id === crewId) ?? FIELD_CREWS[1]!
+}
+
+/** Looks up any actor ID (101..104) for avatar/unit display in ConflictDrawer or field UI. */
+export function getActorProfile(actorId: number): CrewProfile | null {
+  return FIELD_CREWS.find((c) => c.id === actorId) ?? null
 }
 
 export const ZONE_SHORT_LABEL: Record<ZoneId, string> = {

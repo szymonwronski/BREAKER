@@ -196,6 +196,54 @@ export async function appendEvents(
   return { inserted, duplicateEventIds, rejected }
 }
 
+/**
+ * Atomically replaces uncommitted local outbox draft events with a new combined event frame.
+ * Used only when a crew toggles status + resource on the same node while offline so the outbox
+ * stays clean without duplicate draft spam.
+ */
+export async function replaceOutboxDraftEvents(
+  supersededEventIds: readonly string[],
+  input: ReadonlyArray<Uint8Array | BreakerEvent>,
+  options: AppendOptions = {},
+  db: BreakerDexieDb = getBreakerDb(),
+): Promise<AppendResult> {
+  const via = options.via ?? 'LOCAL_ORIGIN'
+  const enqueue = options.enqueueOutbox ?? via === 'LOCAL_ORIGIN'
+  const nowMs = options.nowMs ?? Date.now()
+  const { frames, rejected } = parseInput(input)
+
+  const duplicateEventIds: string[] = []
+  const unique = new Map<string, Frame>()
+  for (const frame of frames) {
+    if (unique.has(frame.event.eventId)) duplicateEventIds.push(frame.event.eventId)
+    else unique.set(frame.event.eventId, frame)
+  }
+
+  const inserted = await db.transaction('rw', db.events, db.outbox, async () => {
+    if (supersededEventIds.length > 0) {
+      await db.outbox.bulkDelete([...supersededEventIds])
+      await db.events.bulkDelete([...supersededEventIds])
+    }
+    const candidates = [...unique.values()]
+    const existing = await db.events.bulkGet(candidates.map((f) => f.event.eventId))
+    const fresh: Frame[] = []
+    candidates.forEach((frame, i) => {
+      if (existing[i]) duplicateEventIds.push(frame.event.eventId)
+      else fresh.push(frame)
+    })
+
+    await db.events.bulkAdd(
+      fresh.map(({ event, bytes }) => ({ ...event, bytes, receivedVia: via, receivedAtMs: nowMs })),
+    )
+    if (enqueue) {
+      await db.outbox.bulkPut(fresh.map(({ event }) => ({ eventId: event.eventId, createdAtMs: nowMs })))
+    }
+    return fresh.map((f) => f.event)
+  })
+
+  return { inserted, duplicateEventIds, rejected }
+}
+
 /* ------------------------------------------------------------------ queries */
 
 /** All stored events in HLC order (ties broken by `eventId`), without storage-only fields. */

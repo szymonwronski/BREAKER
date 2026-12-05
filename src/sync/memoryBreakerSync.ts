@@ -32,6 +32,7 @@ import {
   buildResolveEvents,
   deriveBreakerState,
   findNode,
+  findSupersedableOutboxDrafts,
   parseTopologyJson,
 } from './breakerCore.ts'
 import type {
@@ -259,20 +260,42 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryBreak
     await ingestEvents(frames.map((f) => f.bytes), 'LOCAL_ORIGIN')
   }
 
+  const replaceDraftLocal = (supersededIds: readonly string[], event: BreakerEvent) => {
+    const drop = new Set(supersededIds)
+    const remainingEvents = snapshot.events.filter((e) => !drop.has(e.eventId))
+    const remainingOutbox = snapshot.outboxEventIds.filter((id) => !drop.has(id))
+    clock = clockAfter([event], clock)
+    update({
+      events: [...remainingEvents, event].sort(compareByClock),
+      outboxEventIds: [...remainingOutbox, event.eventId],
+    })
+    flush()
+  }
+
   const actions: BreakerSyncActions = {
     ingestEvents,
 
     async reportNodeStatus(params) {
       const node = findNode(snapshot.instance, params.nodeId)
-      const encoded = buildReportEvent(params, node, reconciled(), nextHlc(params.actorId ?? defaultActorId()))
-      await ingestLocal([encoded])
+      const actorId = params.actorId ?? defaultActorId()
+      const draft = params.coalesceOutboxDraft
+        ? findSupersedableOutboxDrafts(snapshot.events, new Set(snapshot.outboxEventIds), node.numericId, actorId)
+        : null
+      const encoded = buildReportEvent(params, node, reconciled(), nextHlc(actorId), draft?.baseParentHash)
+      if (draft) replaceDraftLocal(draft.supersededIds, encoded.event)
+      else await ingestLocal([encoded])
       return encoded.event
     },
 
     async requestResource(params) {
       const node = findNode(snapshot.instance, params.nodeId)
-      const encoded = buildRequestEvent(params, node, reconciled(), nextHlc(params.actorId ?? defaultActorId()))
-      await ingestLocal([encoded])
+      const actorId = params.actorId ?? defaultActorId()
+      const draft = params.coalesceOutboxDraft
+        ? findSupersedableOutboxDrafts(snapshot.events, new Set(snapshot.outboxEventIds), node.numericId, actorId)
+        : null
+      const encoded = buildRequestEvent(params, node, reconciled(), nextHlc(actorId), draft?.baseParentHash)
+      if (draft) replaceDraftLocal(draft.supersededIds, encoded.event)
+      else await ingestLocal([encoded])
       return encoded.event
     },
 

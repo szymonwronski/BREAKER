@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react'
-import { useLocation, useNavigate, useParams } from 'react-router-dom'
-import { PACKET_BYTE_LENGTH, type ZoneId } from '../../contracts/index.ts'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { PACKET_BYTE_LENGTH, type InterventionPlacement, type ZoneId } from '../../contracts/index.ts'
 import { useUiStore, type CrewActorId } from '../store/useUiStore.ts'
 import { useBreakerSync } from '../sync/useBreakerSync.ts'
-import { Brackets, PixelIcon, Shape, StatusBadge, cx, shapeKindFor } from '../ui/index.ts'
+import { Brackets, PixelIcon, Shape, StatusBadge, cx, facilityDisplayName, shapeKindFor } from '../ui/index.ts'
 import { ChaosToolbar } from './ChaosToolbar.tsx'
 import { MissionBanner, PinnedMissionStrip } from './MissionBanner.tsx'
 import { QrOutboxModal } from './QrOutboxModal.tsx'
@@ -23,6 +23,19 @@ export interface FieldPageProps {
   readonly initialNodeId?: string | null
   readonly initialView?: FieldView
   readonly initialCrewMenuOpen?: boolean
+}
+
+function missionKey(placement: InterventionPlacement): string {
+  return `${placement.assetId}:${placement.targetNodeId}`
+}
+
+/** Crisp pixel north-east arrow (SVG — zero Unicode emoji). */
+function PixelArrowUpRight() {
+  return (
+    <svg aria-hidden="true" width="10" height="10" viewBox="0 0 8 8" className="pixelated block flex-none">
+      <path d="M2 1h5v5H6V3H5v1H4v1H3v1H2v1H1V6h1V5h1V4h1V3h1V2H2V1z" fill="currentColor" />
+    </svg>
+  )
 }
 
 /**
@@ -64,6 +77,15 @@ export function FieldPage({
     return 'list'
   })
   const [crewMenuOpen, setCrewMenuOpen] = useState(initialCrewMenuOpen)
+  const [confirmedMissions, setConfirmedMissions] = useState<readonly string[]>([])
+  const [hookupBanner, setHookupBanner] = useState<string | null>(null)
+
+  // Clear local confirmed mission markers when a demo reset clears all dispatched placements.
+  useEffect(() => {
+    if (dispatchedPlacements.length === 0 && confirmedMissions.length > 0) {
+      setConfirmedMissions([])
+    }
+  }, [dispatchedPlacements.length, confirmedMissions.length])
 
   const activeZone: ZoneId = selectedZone === 'ALL' ? 'PRAGA_POLNOC' : selectedZone
   const activeCrew = getCrewProfile(activeCrewId)
@@ -114,12 +136,16 @@ export function FieldPage({
     return list
   }, [instance.nodes, activeZone, reconciledStates, simulationResult.nodeForecasts, outboxNodeNumbers])
 
+  const confirmedSet = useMemo(() => new Set(confirmedMissions), [confirmedMissions])
+
   const activePlacements = useMemo(
     () =>
       dispatchedPlacements.filter(
-        (placement) => reconciledStates[placement.targetNodeId]?.effectiveStatus !== 'UP',
+        (placement) =>
+          !confirmedSet.has(missionKey(placement)) &&
+          reconciledStates[placement.targetNodeId]?.effectiveStatus !== 'UP',
       ),
-    [dispatchedPlacements, reconciledStates],
+    [dispatchedPlacements, confirmedSet, reconciledStates],
   )
 
   const primaryMission = useMemo(() => {
@@ -139,6 +165,7 @@ export function FieldPage({
 
   const openReport = (nodeId: string) => {
     setCrewMenuOpen(false)
+    setHookupBanner(null)
     setSelectedNodeId(nodeId)
     setView('report')
   }
@@ -149,6 +176,13 @@ export function FieldPage({
     if (routeNodeId) {
       void navigate({ pathname: '/field', search: location.search }, { replace: true })
     }
+  }
+
+  const handleMissionConfirmed = (placement: InterventionPlacement) => {
+    const key = missionKey(placement)
+    setConfirmedMissions((prev) => (prev.includes(key) ? prev : [...prev, key]))
+    setHookupBanner(`PODPIĘCIE POTWIERDZONE · ${PACKET_BYTE_LENGTH} B`)
+    returnToList()
   }
 
   const handleSelectCrew = (crewId: CrewActorId) => {
@@ -175,7 +209,7 @@ export function FieldPage({
         <header
           data-component="FieldTopBar"
           data-state={crewMenuOpen ? 'open' : 'default'}
-          className="flex h-16 flex-none items-center justify-between gap-2 border-b border-line px-4"
+          className="flex h-16 flex-none items-center justify-between gap-2 border-b border-line px-3.5"
         >
           <button
             type="button"
@@ -185,26 +219,32 @@ export function FieldPage({
             data-state={crewMenuOpen ? 'open' : 'closed'}
             onClick={() => setCrewMenuOpen((prev) => !prev)}
             className={cx(
-              'inline-flex h-11 cursor-pointer items-center text-[14px] font-medium whitespace-nowrap text-text',
+              'inline-flex h-11 min-w-0 cursor-pointer items-center text-[13px] font-medium whitespace-nowrap text-text',
               crewMenuOpen
-                ? 'gap-2 border border-text bg-line px-2.5'
+                ? 'gap-2 border border-text bg-line px-2'
                 : 'gap-1.5 border border-line-2 bg-transparent px-2',
             )}
           >
-            {activeCrew.title}
-            {!crewMenuOpen && effectiveView !== 'list' && (
-              <span className="text-text-3">· {activeCrew.unit}</span>
-            )}
-            <span className={cx('inline-flex', crewMenuOpen && 'rotate-180')}>
+            <img
+              src={activeCrew.avatarUrl}
+              alt=""
+              width={24}
+              height={24}
+              data-component="CrewAvatar"
+              data-crew-id={activeCrew.id}
+              className="pixelated block size-6 flex-none bg-oled"
+            />
+            <span className="truncate">{activeCrew.title}</span>
+            <span className={cx('inline-flex flex-none', crewMenuOpen && 'rotate-180')}>
               <PixelIcon name="chev" size={10} className={crewMenuOpen ? 'text-text' : 'text-text-2'} />
             </span>
           </button>
 
-          <span className="flex items-center gap-2">
+          <span className="flex flex-none items-center gap-2">
             <span
               data-component="OutboxStatus"
               data-state={outboxState}
-              className="brk-tag inline-flex items-center gap-2 text-[11px] whitespace-nowrap text-text-2"
+              className="brk-tag inline-flex items-center gap-1.5 text-[11px] whitespace-nowrap text-text-2"
             >
               <span
                 aria-hidden="true"
@@ -216,23 +256,52 @@ export function FieldPage({
               {outboxLabel}
             </span>
 
-            {effectiveView === 'list' && (
-              <button
-                type="button"
-                aria-label="Kod QR i radio"
-                data-component="OutboxQrButton"
-                data-state="default"
-                onClick={() => {
-                  setCrewMenuOpen(false)
+            <button
+              type="button"
+              aria-label="Kod QR i radio"
+              data-component="OutboxQrButton"
+              data-state={effectiveView === 'outbox' ? 'open' : 'default'}
+              onClick={() => {
+                setCrewMenuOpen(false)
+                if (effectiveView === 'outbox') {
+                  if (activeNode) setView('report')
+                  else setView('list')
+                } else {
                   setView('outbox')
-                }}
-                className="flex size-11 cursor-pointer items-center justify-center border border-line-2 bg-transparent text-text"
-              >
-                <PixelIcon name="qr" size={16} />
-              </button>
-            )}
+                }
+              }}
+              className={cx(
+                'relative flex size-11 flex-none cursor-pointer items-center justify-center border bg-transparent text-text',
+                effectiveView === 'outbox' ? 'border-text bg-line' : 'border-line-2',
+              )}
+            >
+              <PixelIcon name="qr" size={16} />
+              {outboxCount > 0 && (
+                <span
+                  data-component="OutboxCountBadge"
+                  className="brk-mono absolute -top-1 -right-1 flex min-w-4 items-center justify-center bg-alert px-1 text-[10px] leading-4 font-medium text-canvas"
+                >
+                  {outboxCount}
+                </span>
+              )}
+            </button>
           </span>
         </header>
+
+        <div className="flex h-9 flex-none items-center justify-between gap-2 border-b border-line px-4">
+          <span className="brk-tag truncate text-[10px] leading-3.5 text-text-3">
+            {activeCrew.unit} · {activeCrew.badgeCode}
+          </span>
+          <Link
+            to="/hq"
+            data-component="HqRouteLink"
+            data-state="default"
+            className="brk-tag inline-flex h-6 items-center gap-1.5 border border-line-2 px-2 text-[10px] leading-3.5 text-text-2 no-underline hover:border-text hover:text-text"
+          >
+            Sztab HQ
+            <PixelArrowUpRight />
+          </Link>
+        </div>
 
         {effectiveView === 'list' && (
           <section className="flex min-h-0 flex-1 flex-col gap-3 px-5 pt-3 pb-6">
@@ -271,6 +340,28 @@ export function FieldPage({
                 )
               })}
             </div>
+
+            {hookupBanner && (
+              <div
+                role="status"
+                data-component="HookupConfirmedBanner"
+                data-state="confirmed"
+                className="flex items-center justify-between gap-3 border border-rescue bg-rescue-tint px-3.5 py-2.5"
+              >
+                <span className="brk-tag flex items-center gap-2 text-[12px] leading-4 font-medium text-rescue">
+                  <PixelIcon name="check" size={12} />
+                  {hookupBanner}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Zamknij komunikat"
+                  onClick={() => setHookupBanner(null)}
+                  className="flex size-7 flex-none cursor-pointer items-center justify-center border-0 bg-transparent text-rescue"
+                >
+                  <PixelIcon name="close" size={10} />
+                </button>
+              </div>
+            )}
 
             {primaryMission && (
               <PinnedMissionStrip
@@ -312,7 +403,7 @@ export function FieldPage({
 
                       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                         <span className="truncate text-[15px] leading-4.5 font-medium text-text">
-                          {node.shortLabel}
+                          {facilityDisplayName(node)}
                         </span>
                         <span className="brk-mono text-[11px] leading-3.5 text-text-3">
                           {formatNodeCode(node.numericId)}
@@ -352,7 +443,7 @@ export function FieldPage({
           <MissionBanner
             placement={primaryMission}
             targetNode={nodeById.get(primaryMission.targetNodeId)}
-            onConfirmDone={returnToList}
+            onConfirmDone={handleMissionConfirmed}
             onBack={returnToList}
           />
         )}
@@ -385,6 +476,7 @@ export function FieldPage({
                     role="option"
                     aria-selected={selected}
                     data-component="CrewOption"
+                    data-crew-id={crew.id}
                     data-state={selected ? 'selected' : 'default'}
                     onClick={() => handleSelectCrew(crew.id)}
                     className={cx(
@@ -392,22 +484,15 @@ export function FieldPage({
                       selected ? 'bg-line' : 'bg-transparent',
                     )}
                   >
-                    {crew.avatarUrl ? (
-                      <img
-                        src={crew.avatarUrl}
-                        alt=""
-                        width={48}
-                        height={48}
-                        className="pixelated block size-12 bg-oled"
-                      />
-                    ) : (
-                      <span
-                        aria-hidden="true"
-                        className="brk-mono flex size-12 items-center justify-center bg-oled text-[12px] text-text-3 outline outline-1 outline-line-2"
-                      >
-                        {crew.badgeCode}
-                      </span>
-                    )}
+                    <img
+                      src={crew.avatarUrl}
+                      alt=""
+                      width={48}
+                      height={48}
+                      data-component="CrewAvatar"
+                      data-crew-id={crew.id}
+                      className="pixelated block size-12 flex-none bg-oled"
+                    />
                     <span className="flex flex-col gap-0.5">
                       <span className="text-[15px] leading-4.5 font-medium">{crew.title}</span>
                       <span className="brk-tag text-[11px] leading-3.5 text-text-3">{crew.unit}</span>
