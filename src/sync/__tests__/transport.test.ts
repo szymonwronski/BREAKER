@@ -199,14 +199,29 @@ describe('simulatedOffline and the 2G blip (BroadcastChannel)', () => {
     await appendEvents([HQ_DISPATCH], {}, hqDb)
     await appendEvents([DEMO_EVENT_2A_PUMP_OPTIMISTIC, DEMO_EVENT_2B_PUMP_DEAD_CONFLICT], {}, fieldDb)
 
-    const hq = manager({ db: hqDb, role: 'HQ' })
+    const hq = manager({ db: hqDb, role: 'HQ', clientId: 'hq-sniffed' })
     const field = manager({ db: fieldDb, role: 'FIELD', simulatedOffline: true })
     await hq.start()
     await field.start()
 
-    const blip = await field.triggerTwoSecond2gBlip(200)
-    expect(blip.sentBytes).toBe(2 * PACKET_BYTE_LENGTH)
-    expect(blip.receivedBytes).toBe(PACKET_BYTE_LENGTH) // only the dispatch, never the shared GPZ frame
+    // Sniff the bus: HQ's HELLO reply must carry only the frame the field lacks.
+    const sniffer = new BroadcastChannel(channelName)
+    const hqWireBytes: number[] = []
+    sniffer.onmessage = (event: MessageEvent) => {
+      const msg = event.data as { kind?: unknown; from?: unknown; bytes?: unknown }
+      if (msg.kind === 'FRAMES' && msg.from === 'hq-sniffed' && msg.bytes instanceof Uint8Array) {
+        hqWireBytes.push(msg.bytes.byteLength)
+      }
+    }
+    try {
+      const blip = await field.triggerTwoSecond2gBlip(200)
+      expect(blip.sentBytes).toBe(2 * PACKET_BYTE_LENGTH)
+      expect(blip.receivedBytes).toBe(PACKET_BYTE_LENGTH) // only the dispatch, never the shared GPZ frame
+      await settle()
+      expect(hqWireBytes).toEqual([PACKET_BYTE_LENGTH])
+    } finally {
+      sniffer.close()
+    }
     const all = [DEMO_EVENT_1_GPZ_DOWN, DEMO_EVENT_2A_PUMP_OPTIMISTIC, DEMO_EVENT_2B_PUMP_DEAD_CONFLICT, HQ_DISPATCH]
     expect(ids(await getAllEvents(fieldDb))).toEqual(ids(all))
     expect(ids(await getAllEvents(hqDb))).toEqual(ids(all))
