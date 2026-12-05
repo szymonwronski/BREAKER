@@ -1,0 +1,125 @@
+/**
+ * T15 — Post-Wave-1 stabilization guards. Each block pins one fixed NOTES.md item so it
+ * cannot silently regress once Wave 2/3 start building on top of Wave 1.
+ */
+import { describe, expect, test } from 'bun:test'
+import {
+  DEFAULT_EMERGENCY_ASSETS,
+  DEMO_EVENT_1_GPZ_DOWN,
+  DEMO_EVENT_2A_PUMP_OPTIMISTIC,
+  DEMO_EVENT_2B_PUMP_DEAD_CONFLICT,
+  WARSAW_MCZK_INSTANCE,
+  decodeVoiceRadioCode,
+  type BreakerEvent,
+  type OperationalStatus,
+} from '../../contracts/index.ts'
+import { simulateCascade } from '../engine/cascade.ts'
+import { computeOptimalIntervention, forecastFailMinutes } from '../engine/solver.ts'
+import { createFieldEvent, reconcileEventLog } from '../sync/crdt.ts'
+
+const INSTANCE = WARSAW_MCZK_INSTANCE
+const ASSETS = DEFAULT_EMERGENCY_ASSETS
+const BASEMENT_RADIO_CODE = 'BRK1-N002-G000-90D5'
+const T_18_10 = Date.parse('2026-12-05T17:10:00Z')
+
+/** Act II basement report entered at HQ from a VHF radio call instead of the QR frame. */
+const radioEvent = () => decodeVoiceRadioCode(BASEMENT_RADIO_CODE, T_18_10, 102)
+
+/** Pump report with an explicit status/buffer, competing with the patrol's 40m report. */
+function pumpReport(status: OperationalStatus, bufferMinutes: number): BreakerEvent {
+  return createFieldEvent({
+    nodeNumericId: 2,
+    status,
+    requestedResource: 'MOBILE_GENERATOR',
+    bufferMinutes,
+    parentHash: 0,
+    hlc: { wallTimeMs: T_18_10, logicalCounter: 0, actorId: 102 },
+  }).event
+}
+
+/** Runs Act II -> Act III: reconcile, BREAK CASCADE, then forecast with the dispatched plan. */
+function dispatchFlow(pumpEvent: BreakerEvent) {
+  const states = reconcileEventLog(
+    INSTANCE.nodes,
+    [DEMO_EVENT_1_GPZ_DOWN, DEMO_EVENT_2A_PUMP_OPTIMISTIC, pumpEvent],
+    ASSETS,
+  )
+  const before = simulateCascade(INSTANCE, { horizonMinutes: 240, evaluatedAtMinute: 0, reconciledStates: states })
+  const plan = computeOptimalIntervention(INSTANCE, states, ASSETS, 240)
+  const after = simulateCascade(INSTANCE, {
+    horizonMinutes: 240,
+    evaluatedAtMinute: 0,
+    reconciledStates: states,
+    hypotheticalPlacements: plan.placements,
+  })
+  return { states, before, plan, after }
+}
+
+describe('NOTES 1.1: radio-path rescue (engine + codec fix)', () => {
+  test('radio code G decodes to the DOWN 0m generator request the crew reported', () => {
+    const ev = radioEvent()
+    expect(ev).toMatchObject({
+      eventType: 'RESOURCE_REQUEST',
+      nodeNumericId: 2,
+      status: 'DOWN',
+      requestedResource: 'MOBILE_GENERATOR',
+      bufferMinutes: 0,
+    })
+  })
+
+  const variants: [string, () => BreakerEvent][] = [
+    ['QR frame (DEMO_EVENT_2B)', () => DEMO_EVENT_2B_PUMP_DEAD_CONFLICT],
+    ['VHF radio code', radioEvent],
+    ['CRITICAL 0m report', () => pumpReport('CRITICAL', 0)],
+    ['BACKUP 0m report', () => pumpReport('BACKUP', 0)],
+  ]
+
+  for (const [label, makeEvent] of variants) {
+    test(`${label}: hospital T+47 before dispatch, cascade arrested after ZADYSPOJ`, () => {
+      const { states, before, plan, after } = dispatchFlow(makeEvent())
+      expect(states['pompownia-praga']!.dispute).not.toBeNull()
+      expect(before.nodeForecasts['szpital-praski-dializy']!.failsAtMinute).toBe(47)
+      expect(before.commsBlackoutHorizonMinute).toBe(82)
+
+      expect(plan.placements.map((p) => `${p.assetId}->${p.targetNodeId}`).sort()).toEqual([
+        'gen-mobilny-1->pompownia-praga',
+        'gen-mobilny-2->lte-praga-centralna',
+      ])
+      for (const id of ['pompownia-praga', 'szpital-praski-dializy', 'lte-praga-centralna']) {
+        expect({ id, failsAtMinute: after.nodeForecasts[id]!.failsAtMinute }).toEqual({ id, failsAtMinute: null })
+      }
+      expect(after.commsBlackoutHorizonMinute).toBeNull()
+    })
+
+    test(`${label}: cascade engine and solver agree on every saved/lost node`, () => {
+      const { states, plan, after } = dispatchFlow(makeEvent())
+      const solverForecast = forecastFailMinutes(INSTANCE, states, plan.placements, 240)
+      for (const node of INSTANCE.nodes) {
+        const engineLost = after.nodeForecasts[node.id]!.failsAtMinute !== null
+        const solverLost = solverForecast[node.id] !== null
+        expect({ id: node.id, engineLost }).toEqual({ id: node.id, engineLost: solverLost })
+      }
+    })
+  }
+
+  test('an on-time placement still extends a reported buffer instead of restoring it', () => {
+    const states = reconcileEventLog(INSTANCE.nodes, [DEMO_EVENT_1_GPZ_DOWN, pumpReport('BACKUP', 30)], ASSETS)
+    const placement = {
+      assetId: 'gen-mobilny-1',
+      assetName: 'Agregat Mobilny #1',
+      targetNodeId: 'pompownia-praga',
+      targetNodeName: 'Pompownia',
+      providesResource: 'POWER' as const,
+      addedBufferMinutes: 360,
+      etaMinutes: 14,
+      arrivalMarginMinutes: 16,
+    }
+    const sim = simulateCascade(INSTANCE, {
+      horizonMinutes: 500,
+      evaluatedAtMinute: 0,
+      reconciledStates: states,
+      hypotheticalPlacements: [placement],
+    })
+    expect(sim.nodeForecasts['pompownia-praga']!.failsAtMinute).toBe(30 + 360)
+  })
+})

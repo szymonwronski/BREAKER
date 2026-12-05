@@ -296,8 +296,9 @@ export function decodeVoiceRadioCode(
       status = 'DOWN';
       break;
     case 'G':
+      // Generator requests come from crews whose power is already gone (demo Act II basement report).
       eventType = 'RESOURCE_REQUEST';
-      status = 'CRITICAL';
+      status = 'DOWN';
       requestedResource = 'MOBILE_GENERATOR';
       break;
     case 'F':

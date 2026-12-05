@@ -164,6 +164,18 @@ function resolveNodeInputState(
   };
 }
 
+function placementApplies(
+  node: InfrastructureNode,
+  depResources: ReadonlySet<ResourceKind>,
+  p: InterventionPlacement
+): boolean {
+  return (
+    depResources.has(p.providesResource) ||
+    (p.providesResource === 'POWER' && node.canReceiveMobileGenerator) ||
+    (p.providesResource === 'WATER' && node.canReceiveWaterTanker)
+  );
+}
+
 function getRestoringBoostForDownNode(
   node: InfrastructureNode,
   deps: readonly DependencyRule[],
@@ -176,16 +188,34 @@ function getRestoringBoostForDownNode(
   let totalAdded = 0;
   let matched = false;
   for (const p of placements) {
-    const canApply =
-      depResources.has(p.providesResource) ||
-      (p.providesResource === 'POWER' && node.canReceiveMobileGenerator) ||
-      (p.providesResource === 'WATER' && node.canReceiveWaterTanker);
-    if (canApply) {
+    if (placementApplies(node, depResources, p)) {
       totalAdded += Math.max(0, p.addedBufferMinutes);
       matched = true;
     }
   }
   return matched ? totalAdded : null;
+}
+
+/**
+ * A reported BACKUP/CRITICAL buffer that runs out before an applicable asset arrives is a
+ * late placement (solver.ts placement model): the node is out until ETA, then restored.
+ * Treat it exactly like a DOWN node so engine and solver agree (e.g. radio `G` = CRITICAL 0m).
+ */
+function resolveEvaluationStatus(
+  node: InfrastructureNode,
+  deps: readonly DependencyRule[],
+  input: { status: OperationalStatus; bufferOverride: number | null },
+  placements: readonly InterventionPlacement[] | undefined
+): OperationalStatus {
+  const { status, bufferOverride } = input;
+  if ((status !== 'BACKUP' && status !== 'CRITICAL') || bufferOverride === null || !placements) {
+    return status;
+  }
+  const depResources = new Set<ResourceKind>(deps.map((d) => d.resource));
+  const late = placements.some(
+    (p) => placementApplies(node, depResources, p) && Math.max(0, bufferOverride) < p.etaMinutes
+  );
+  return late ? 'DOWN' : status;
 }
 
 /**
@@ -203,13 +233,11 @@ function evaluateFailureGraph(
 
   // Step 1: Initialize direct/root node states
   for (const node of nodes) {
-    const { status, bufferOverride } = resolveNodeInputState(
-      node,
-      reconciledStates[node.id],
-      mode
-    );
+    const input = resolveNodeInputState(node, reconciledStates[node.id], mode);
     const deps = depsByNode.get(node.id) ?? node.dependencies;
     const placements = placementsByNode.get(node.id);
+    const status = resolveEvaluationStatus(node, deps, input, placements);
+    const { bufferOverride } = input;
 
     if (status === 'DOWN') {
       const restoringBoost = getRestoringBoostForDownNode(
@@ -275,23 +303,20 @@ function evaluateFailureGraph(
 
     for (const node of nodes) {
       const current = evalMap.get(node.id)!;
-      const { status, bufferOverride } = resolveNodeInputState(
-        node,
-        reconciledStates[node.id],
-        mode
-      );
+      const input = resolveNodeInputState(node, reconciledStates[node.id], mode);
+      const deps = depsByNode.get(node.id) ?? node.dependencies;
+      const placements = placementsByNode.get(node.id);
+      const status = resolveEvaluationStatus(node, deps, input, placements);
+      const { bufferOverride } = input;
 
       // Unrestored DOWN nodes remain pinned at T=0
       if (status === 'DOWN' && !current.restoredFromDown) {
         continue;
       }
 
-      const deps = depsByNode.get(node.id) ?? node.dependencies;
       if (deps.length === 0) {
         continue;
       }
-
-      const placements = placementsByNode.get(node.id);
 
       let bestFail = INF;
       let earliestDegrade = INF;
