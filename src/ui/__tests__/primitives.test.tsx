@@ -92,6 +92,213 @@ describe('Shape', () => {
   })
 })
 
+describe('Switch', () => {
+  test('carries design name, variant, brackets, icon and meta; clicks through', () => {
+    let clicks = 0
+    const { container } = rtl.render(
+      <ui.Switch variant="commit" icon="arrow" meta="[ 56 B ]" component="DispatchButton" onClick={() => (clicks += 1)}>
+        Zadysponuj zasoby
+      </ui.Switch>,
+    )
+    const button = one(container, '[data-component="DispatchButton"]')
+    expect(button.getAttribute('data-state')).toBe('default')
+    expect(button.getAttribute('data-variant')).toBe('commit')
+    expect(button.getAttribute('type')).toBe('button')
+    expect(button.className).toContain('brk-switch--commit')
+    expect(button.className).toContain('brk-brackets')
+    expect(button.textContent).toBe('Zadysponuj zasoby[ 56 B ]')
+    expect(hrefOf(button)).toBe('#brk-icon-arrow')
+    rtl.fireEvent.click(button)
+    expect(clicks).toBe(1)
+  })
+
+  test('disabled switch reports it and ignores clicks; each variant has its class', () => {
+    let clicks = 0
+    const { container } = rtl.render(
+      <ui.Switch variant="neutral" disabled onClick={() => (clicks += 1)}>
+        Zatwierdź
+      </ui.Switch>,
+    )
+    const button = one(container, '[data-component="Switch"]')
+    expect(button.getAttribute('data-state')).toBe('disabled')
+    rtl.fireEvent.click(button)
+    expect(clicks).toBe(0)
+    for (const variant of ['alert', 'neutral', 'commit'] as const) {
+      const view = rtl.render(<ui.Switch variant={variant}>x</ui.Switch>)
+      expect(one(view.container, '[data-variant]').className).toContain(`brk-switch--${variant}`)
+      view.unmount()
+    }
+  })
+
+  test('large size is the 64 px centred field switch', () => {
+    const { container } = rtl.render(
+      <ui.Switch variant="commit" size="lg">
+        Potwierdź podpięcie · 28 B
+      </ui.Switch>,
+    )
+    expect(one(container, '[data-component="Switch"]').className).toContain('h-16 justify-center')
+  })
+})
+
+describe('Runway', () => {
+  const counts = (props: Parameters<typeof ui.runwayCells>[0]) => {
+    const { container, unmount } = rtl.render(<ui.Runway {...props} />)
+    const bar = one(container, '[data-component="Runway"]')
+    const result = {
+      cells: bar.children.length,
+      on: all(bar, 'span[data-on]').length,
+      margin: all(bar, 'span[data-margin]').length,
+      blackout: all(bar, 'span[data-blackout]').length,
+    }
+    unmount()
+    return result
+  }
+
+  test('lights ceil(minutes / 10) of 24 cells, clamped to the 4 h axis', () => {
+    const cases: Array<[number | null, number]> = [
+      [null, 0], [-5, 0], [0, 0], [1, 1], [18, 2], [55, 6], [65, 7], [82, 9], [108, 11], [113, 12], [240, 24], [300, 24],
+    ]
+    for (const [minutes, on] of cases) {
+      expect({ minutes, ...counts({ minutes }) }).toEqual({ minutes, cells: 24, on, margin: 0, blackout: 0 })
+    }
+  })
+
+  test('marginFrom splits the lit span into ETA and margin (hq-3)', () => {
+    expect(counts({ minutes: 47, marginFrom: 14 })).toEqual({ cells: 24, on: 2, margin: 3, blackout: 0 })
+    expect(counts({ minutes: 82, marginFrom: 19 })).toEqual({ cells: 24, on: 2, margin: 7, blackout: 0 })
+  })
+
+  test('blackoutFrom stripes the rest of the axis (hq-1 timeline)', () => {
+    expect(ui.runwayCells({ minutes: 0, blackoutFrom: 82 })).toEqual([...Array(8).fill('off'), ...Array(16).fill('blackout')])
+    expect(counts({ minutes: 240, blackoutFrom: 82 })).toEqual({ cells: 24, on: 8, margin: 0, blackout: 16 })
+  })
+
+  test('variant is the data-state and the rescue class', () => {
+    const { container } = rtl.render(<ui.Runway minutes={14} variant="rescue" label="ETA 14 min" />)
+    const bar = one(container, '[data-component="Runway"]')
+    expect(bar.getAttribute('data-state')).toBe('rescue')
+    expect(bar.className).toContain('brk-runway--rescue')
+    expect(bar.getAttribute('aria-label')).toBe('ETA 14 min')
+  })
+})
+
+describe('HospitalDualRing', () => {
+  const lit = (inner: number, outer: number, variant?: 'alert' | 'rescue') => {
+    const { container, unmount } = rtl.render(<ui.HospitalDualRing innerMinutes={inner} outerMinutes={outer} variant={variant} />)
+    const result = {
+      inner: all(container, 'rect[data-ring="inner"]').length,
+      outer: all(container, 'rect[data-ring="outer"]').length,
+      innerLit: all(container, 'rect[data-ring="inner"][data-on]').length,
+      outerLit: all(container, 'rect[data-ring="outer"][data-on]').length,
+      outerFill: container.querySelector('rect[data-ring="outer"][data-on]')?.getAttribute('class'),
+      innerFill: container.querySelector('rect[data-ring="inner"][data-on]')?.getAttribute('class'),
+    }
+    unmount()
+    return result
+  }
+
+  test('lights both 24-cell rings as drawn in hq-1, hq-3 and hq-5', () => {
+    const rings = { inner: 24, outer: 24 }
+    expect(lit(240, 65)).toEqual({ ...rings, innerLit: 24, outerLit: 7, outerFill: 'fill-alert', innerFill: 'fill-text-2' })
+    expect(lit(240, 47)).toMatchObject({ outerLit: 5 })
+    expect(lit(240, 240, 'rescue')).toMatchObject({ outerLit: 24, outerFill: 'fill-rescue', innerFill: 'fill-text-2' })
+    expect(lit(150, 0)).toMatchObject({ innerLit: 15, outerLit: 0 })
+  })
+
+  test('cells start at 12 o’clock and run clockwise; centre content is kept', () => {
+    const { container } = rtl.render(
+      <ui.HospitalDualRing innerMinutes={10} outerMinutes={10}>
+        <ui.Shape kind="square" state="buffer" />
+      </ui.HospitalDualRing>,
+    )
+    const first = (ring: string) => {
+      const cell = container.querySelector(`rect[data-ring="${ring}"][data-on]`)!
+      return [cell.getAttribute('x'), cell.getAttribute('y')]
+    }
+    expect(first('inner')).toEqual(['42', '16'])
+    expect(first('outer')).toEqual(['42', '7'])
+    expect(one(container, '[data-component="HospitalDualRing"]').getAttribute('data-state')).toBe('alert')
+    expect(one(container, '[data-component="Shape"]').getAttribute('data-state')).toBe('buffer')
+  })
+})
+
+describe('text and surface primitives', () => {
+  test('Countdown renders Doto T+Nm, a dash for never, and the requested size', () => {
+    const { container } = rtl.render(<ui.Countdown minutes={18} size={22} />)
+    const countdown = one(container, '[data-component="Countdown"]')
+    expect(countdown.textContent).toBe('T+18m')
+    expect(countdown.className).toContain('brk-countdown')
+    expect(countdown.getAttribute('data-state')).toBe('alert')
+    expect(countdown.style.fontSize).toBe('22px')
+    const never = rtl.render(<ui.Countdown minutes={null} />)
+    expect(one(never.container, '[data-component="Countdown"]').textContent).toBe('—')
+    expect(one(never.container, '[data-component="Countdown"]').getAttribute('data-state')).toBe('none')
+  })
+
+  test('every primitive root has data-component and data-state, and takes a design name', () => {
+    const { container } = rtl.render(
+      <>
+        <ui.Brackets tone="alert">a</ui.Brackets>
+        <ui.Tag tone="rescue" outline>[ OR ]</ui.Tag>
+        <ui.Panel as="aside" component="Rail">b</ui.Panel>
+        <ui.Card brackets="text" component="NodeInspector" state="selected">c</ui.Card>
+        <ui.Kbd>⇧R</ui.Kbd>
+        {ui.SHAPE_STATES.map((state) => (
+          <ui.StatusBadge key={state} state={state}>{state}</ui.StatusBadge>
+        ))}
+      </>,
+    )
+    const roots = all(container, '[data-component]').filter((el) => el.getAttribute('data-component') !== 'PixelIcon')
+    expect(roots.map((el) => `${el.getAttribute('data-component')}:${el.getAttribute('data-state')}`)).toEqual([
+      'Brackets:alert',
+      'Tag:rescue',
+      'Rail:default',
+      'NodeInspector:selected',
+      'Kbd:default',
+      ...ui.SHAPE_STATES.map((state) => `StatusBadge:${state}`),
+    ])
+    expect(one(container, '[data-component="Rail"]').tagName).toBe('ASIDE')
+    expect(one(container, '[data-component="NodeInspector"]').className).toContain('brk-brackets')
+    expect(one(container, '[data-component="StatusBadge"][data-state="down"]').className).toContain('bg-alert')
+  })
+})
+
+describe('ModalShell', () => {
+  const open = () => {
+    const calls = { close: 0 }
+    const view = rtl.render(
+      <ui.ModalShell title="Odbiór offline // QR · radio" meta="[ BEZ SIECI ]" component="AirGapIngestModal" state="scanning" onClose={() => (calls.close += 1)}>
+        <button type="button">inside</button>
+      </ui.ModalShell>,
+    )
+    return { calls, ...view }
+  }
+
+  test('is a labelled dialog inside an open scrim', () => {
+    const { container } = open()
+    expect(one(container, '[data-component="ModalScrim"]').getAttribute('data-state')).toBe('open')
+    const dialog = one(container, '[data-component="AirGapIngestModal"]')
+    expect(dialog.getAttribute('data-state')).toBe('scanning')
+    expect(dialog.getAttribute('role')).toBe('dialog')
+    const titleId = dialog.getAttribute('aria-labelledby')!
+    expect(container.querySelector(`[id="${titleId}"]`)?.textContent).toBe('Odbiór offline // QR · radio')
+  })
+
+  test('closes on the button, the scrim and Escape, not on clicks inside', () => {
+    const { container, calls, unmount } = open()
+    rtl.fireEvent.click(one(container, '[data-component="AirGapIngestModal"]'))
+    rtl.fireEvent.keyDown(document, { key: 'Enter' })
+    expect(calls.close).toBe(0)
+    rtl.fireEvent.click(one(container, '[data-component="ModalClose"]'))
+    rtl.fireEvent.click(one(container, '[data-component="ModalScrim"]'))
+    rtl.fireEvent.keyDown(document, { key: 'Escape' })
+    expect(calls.close).toBe(3)
+    unmount()
+    rtl.fireEvent.keyDown(document, { key: 'Escape' })
+    expect(calls.close).toBe(3)
+  })
+})
+
 describe('PixelIcon', () => {
   test('names are exactly the brk-icon-* sprites', () => {
     const inLibrary = spriteIds(SPRITE_MARKUP)
