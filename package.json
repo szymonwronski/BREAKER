@@ -7,7 +7,11 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "relay": "bun run server/relay.ts",
+    "typecheck": "tsc --noEmit",
+    "spike": "bun run scripts/spike.ts",
+    "test": "bun test"
   },
   "dependencies": {
     "react": "^19.2.0",

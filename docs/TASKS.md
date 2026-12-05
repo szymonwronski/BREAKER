@@ -1,0 +1,189 @@
+# BREAKER — Concurrent AI-Agent Task Breakdown (`docs/TASKS.md`)
+
+> **Workflow Strategy:**  
+> * **Humans + Claude Design** own the **Design System & Visual Screen Layouts** (`docs/DESIGN.md`) so the UI looks bespoke and zero-slop.  
+> * **AI Coding Agents** execute the **14 modular tasks below concurrently** across 3 waves, exposing clean headless TypeScript engines + a single `useBreakerSync()` hook that plugs straight into your Claude Design screens with zero friction!
+
+---
+
+## Dependency Wave Map
+
+```text
+WAVE 1 (100% Parallel — Zero Cross-Dependencies, Read Only `contracts/`):
+  ├── [T01] Bootstrap Vite + Bun + Tailwind v4 + PWA Shell
+  ├── [T02] Pure Cascade Engine (`AND`/`OR` + Lag-Time + Comms Horizon) + Tests
+  ├── [T03] Pruned `BREAK CASCADE` Cut-Set Optimizer + ETA Guard + Tests
+  ├── [T04] Safety-First Pessimistic CRDT Reconciler + Clock-Skew Tests
+  ├── [T05] Dexie IndexedDB Store + Topology JSON Import / Reset
+  ├── [T06] On-Premise Bun WebSocket + `bun:sqlite` Delta Relay (`server/relay.ts`)
+  └── [T07] Offline Warsaw Simplified Vector Basemap (`public/warsaw.geojson`) + Projection
+
+WAVE 2 (Parallel Integration — Combines Wave 1 Modules Behind Clean Hooks):
+  ├── [T08] Multi-Transport Sync Manager (`WebSocket` + `BroadcastChannel` + Offline Sim)
+  ├── [T09] Air-Gap Codec UI Helpers (Static `qrcode` Generator + `jsqr` Webcam + VHF Code)
+  └── [T10] Unified `useBreakerSync()` + `useUiStore()` Headless React Hooks
+
+WAVE 3 (Parallel Screen Wiring & Demo Hardening — Plugs Into Claude Design UI):
+  ├── [T11] `/hq` Warsaw SVG Map Layer (Geometric Silhouettes + Pulsing/Cyan Arcs)
+  ├── [T12] `/hq` Cockpit Wiring (Telemetry Strip, Scrubber 60x, Triage Rail, Conflict Drawer)
+  ├── [T13] `/field` OLED Mobile Terminal Wiring + Stage Chaos Simulator Presets
+  └── [T14] Production Offline PWA Audit (`F5` Wi-Fi Off) + 3-Min Demo Smoke Test
+```
+
+---
+
+## Detailed Agent Task Specifications
+
+### `T01` — Bootstrap Vite + React 19 + Tailwind v4 + Offline PWA Config
+* **Wave:** 1 | **Owner:** Agent 4 (Platform/PWA)
+* **Files Owned:** `package.json`, `vite.config.ts`, `index.html`, `src/main.tsx`, `src/App.tsx`, `src/index.css`
+* **Task:** Initialize Vite React-TS with Bun (`react-router-dom`, `zustand`, `dexie`, `dexie-react-hooks`, `d3-geo`, `lucide-react`, `qrcode`, `jsqr`, `@tailwindcss/vite`, `vite-plugin-pwa`). Configure routes `/hq`, `/field`, and `/` -> redirect `/hq`. Configure `vite-plugin-pwa` (`registerType: 'autoUpdate'`, `globPatterns: ['**/*.{js,css,html,ico,png,svg,json,geojson,woff2}']`). Define CSS custom properties from `docs/DESIGN.md` in `src/index.css`.
+* **Done When:** `bun run build` succeeds and generates `dist/sw.js` precaching `.geojson` assets.
+
+---
+
+### `T02` — Deterministic `AND`/`OR` Lag-Time Cascade Simulator
+* **Wave:** 1 | **Owner:** Agent 1 (Engine)
+* **Files Owned:** `src/engine/cascade.ts`, `src/engine/__tests__/cascade.test.ts`
+* **Inputs:** `AdministrativeInstance`, `CascadeSimulationInput` from `contracts/index.ts`.
+* **Task:** Implement pure `simulateCascade(instance, input): CascadeSimulationResult`. Compute exact `degradesAtMinute`, `failsAtMinute`, `optimisticFailsAtMinute` (when a node or upstream has an active `DisputedNodeState`), `bottleneckResource`, `causalChain` (shortest failing upstream path), `statusAtScrubber` (`0..240`), `urgencyQueue`, and `commsBlackoutHorizonMinute` (earliest `TELECOM_LTE` failure). Support `hypotheticalPlacements` and `edgeOverrides`.
+* **Done When:** `bun test src/engine/__tests__/cascade.test.ts` verifies `AC-02` & `AC-03` (`GPZ Praga DOWN` -> `Pompownia 18m`, `OSiR 55m`, `Szpital Praski 65m WATER`, `LTE Praga 82m`).
+
+---
+
+### `T03` — Pruned `BREAK CASCADE` Optimal Cut-Set Solver
+* **Wave:** 1 | **Owner:** Agent 1 (Engine)
+* **Files Owned:** `src/engine/solver.ts`, `src/engine/__tests__/solver.test.ts`
+* **Inputs:** `AdministrativeInstance`, `ReconciledNodeState`, `EmergencyAsset[]` from `contracts/index.ts`.
+* **Task:** Implement pure `computeOptimalIntervention(instance, reconciledStates, assets, horizonMinutes): InterventionPlan`.
+  * Enforce `canReceiveMobileGenerator` / `canReceiveWaterTanker` guards (`AC-07`).
+  * Enforce spike pruning rule: only evaluate candidate nodes where `baselineForecast.failsAtMinute !== null && baselineForecast.failsAtMinute <= horizonMinutes`.
+  * Check ETA feasibility (`arrivalMarginMinutes`, allowing intermediate pump/LTE restoration if downstream critical dependents still have buffer >= `etaMinutes`).
+  * Compute `cascadeReductionPercent` over preventable downstream damage.
+* **Done When:** Unit tests prove `<5 ms` runtime on Warsaw, zero GPZ generator placements, and exact optimal selection (`pompownia-praga` + `lte-praga-centralna`).
+
+---
+
+### `T04` — Safety-First Pessimistic CRDT Reconciler
+* **Wave:** 1 | **Owner:** Agent 2 (Sync/CRDT)
+* **Files Owned:** `src/sync/crdt.ts`, `src/sync/__tests__/crdt.test.ts`
+* **Inputs:** `InfrastructureNode[]`, `BreakerEvent[]`, `STATUS_SEVERITY` from `contracts/index.ts`.
+* **Task:** Implement pure, order-independent `reconcileEventLog(nodes, events): Record<string, ReconciledNodeState>` plus helper `createConflictResolveEvent(...)` and `createFieldEvent(...)` (wrapping `encodeEventToBytes` from `contracts/wireCodec.ts`). Detect concurrent causal forks via `parentHash -> crc32` leaf analysis; populate `DisputedNodeState` with pessimistic vs optimistic bounds (`AC-05`, `AC-06`).
+* **Done When:** Property/permutation tests confirm ingesting `DEMO_SCENARIO_EVENTS` in all `3! = 6` permutations produces identical `ReconciledNodeState` with `pompownia-praga` disputed (`0m` pessimistic, `40m` optimistic).
+
+---
+
+### `T05` — Local-First `Dexie` IndexedDB Store & Topology Import
+* **Wave:** 1 | **Owner:** Agent 2 (Sync/CRDT)
+* **Files Owned:** `src/sync/db.ts`
+* **Inputs:** `BreakerEvent`, `AdministrativeInstance`, `WARSAW_MCZK_INSTANCE` from `contracts/index.ts`.
+* **Task:** Define `BreakerDexieDb` storing:
+  1. `events` (`&eventId, nodeNumericId, [hlc.wallTimeMs+hlc.logicalCounter]`) + raw `bytes: Uint8Array`
+  2. `outbox` (`&eventId, createdAtMs`) for unsynced local events
+  3. `meta` (`key` -> custom imported `AdministrativeInstance` JSON or active `instanceId`)
+  Implement idempotent `appendEvents(rawPacketsOrEvents)`, `getUnsyncedPackets()`, `markSynced(eventIds)`, `resetDemoEvents()` (`<50 ms`), and `importCustomTopologyJson(rawJson)` (`AC-12`).
+* **Done When:** Type-checks cleanly and persists/deduplicates binary events across simulated reloads.
+
+---
+
+### `T06` — On-Premise Bun WebSocket + `bun:sqlite` Delta Relay
+* **Wave:** 1 | **Owner:** Agent 2 (Sync/CRDT)
+* **Files Owned:** `server/relay.ts`
+* **Inputs:** `RelayClientMessage`, `RelayServerMessage`, `decodeBatchFromBytes`, `PACKET_BYTE_LENGTH` from `contracts/index.ts`.
+* **Task:** Build a standalone `~90`-line `Bun.serve` WebSocket server (default port `8787`, CORS enabled) backed by `bun:sqlite` (`breaker-relay.sqlite`, single append-only table `events(event_id TEXT PRIMARY KEY, raw_bytes BLOB, created_at INTEGER)`).
+  * On `HELLO_SYNC`: compare `knownEventIds` against SQLite and reply with a single `DELTA_BATCH` containing ONLY missing 28-byte frames.
+  * On `PUSH_BINARY_DELTAS`: validate CRC-32 via `decodeBatchFromBytes`, insert new events idempotently, reply `RELAY_ACK`, and broadcast new 28-byte frames to all connected peers.
+* **Done When:** `bun run server/relay.ts` starts cleanly in `<100 ms` and exchanges binary deltas without ever touching topology files.
+
+---
+
+### `T07` — Bundled Offline Warsaw Vector Basemap (`warsaw.geojson`) & SVG Projection
+* **Wave:** 1 | **Owner:** Agent 3 (HQ Geo/Viz)
+* **Files Owned:** `public/warsaw.geojson`, `src/hq/geoProjection.ts`
+* **Task:** Generate/author a crisp, accurate offline GeoJSON (`<200 KB`) covering central/northern Warsaw (`lng: 20.94..21.10`, `lat: 52.19..52.32`):
+  * Feature layer 1: `Vistula River` polygon + Żerań Canal
+  * Feature layer 2: Key district polygons (`Śródmieście`, `Wola`, `Praga-Północ`, `Praga-Południe`, `Targówek`, `Żoliborz`)
+  * Feature layer 3: Key Vistula bridges (`Gdański`, `Śląsko-Dąbrowski`, `Świętokrzyski`, `Poniatowskiego`, `Łazienkowski`) & main arterial lines.
+  Write `createWarsawProjection(width, height, zoneFilter)` using `d3-geo` (`geoMercator().fitExtent(...)`) mapping all 22 `WARSAW_MCZK_INSTANCE` `(lng, lat)` nodes accurately onto SVG `(x, y)` coordinates.
+* **Done When:** All 22 nodes project cleanly onto their correct side of the Vistula River with `0` network fetches.
+
+---
+
+### `T08` — Multi-Transport Sync Engine (`WebSocket` + `BroadcastChannel` + Offline Toggle)
+* **Wave:** 2 *(depends on `T04`, `T05`, `T06`)* | **Owner:** Agent 2 (Sync/CRDT)
+* **Files Owned:** `src/sync/transport.ts`
+* **Task:** Build `SyncTransportManager`:
+  * Connects to `ws://<host>:8787` with automatic exponential reconnect AND bridges same-laptop tabs via `BroadcastChannel('breaker-28b-bus')`.
+  * Supports an explicit **`simulatedOffline: boolean`** switch (plus `triggerTwoSecond2gBlip()` helper for Act I of `docs/DEMO.md`!) that hard-blocks WebSocket/`BroadcastChannel` egress so events queue visibly in `outbox` (`N × 28 B`) even when rehearsing on a single machine!
+  * Tracks `lastSyncedByteCount` and `lastTransportUsed` for the top telemetry strip.
+* **Done When:** Toggling `simulatedOffline: true` queues 28 B events in `outbox`; calling `triggerTwoSecond2gBlip()` flushes exact missing bytes and marks `outbox` empty.
+
+---
+
+### `T09` — Air-Gap QR Generator/Scanner & 19-Char VHF Radio Modal Logic
+* **Wave:** 2 *(depends on `T05`)* | **Owner:** Agent 2 (Sync/CRDT)
+* **Files Owned:** `src/sync/qr.ts`
+* **Inputs:** `encodeBatchToBytes`, `decodeBatchFromBytes`, `encodeVoiceRadioCode`, `decodeVoiceRadioCode` from `contracts/wireCodec.ts`.
+* **Task:**
+  * `generateOutboxQrDataUrl(events)`: packs unsynced `BreakerEvent[]` into raw bytes -> Base64 prefixed `BRK1:` -> high-contrast white-margined SVG/DataURL via `qrcode` (`errorCorrectionLevel: 'M'`).
+  * `scanQrFromVideoFrame(videoEl, canvasEl)`: extracts frame via `jsqr` without React `StrictMode` camera lockups; properly stops `MediaStream` tracks on unmount.
+  * Export clean helpers wrapping `encodeVoiceRadioCode` / `decodeVoiceRadioCode` with human-friendly Polish validation messages.
+* **Done When:** 3-event demo outbox (`84 B`) encodes to QR, decodes back identically, and `BRK1-N002-G000-90D5` roundtrips cleanly.
+
+---
+
+### `T10` — Unified Headless `useBreakerSync()` & `useUiStore()` Hooks (Claude Design Seam!)
+* **Wave:** 2 *(depends on `T02`, `T03`, `T04`, `T08`, `T09`)* | **Owner:** Agent 2 + Agent 3
+* **Files Owned:** `src/sync/useBreakerSync.ts` (Agent 2), `src/store/useUiStore.ts` (Agent 3)
+* **Task:** Expose a clean, strongly-typed React hook API so Claude Design UI components require **zero** inline business logic:
+  * `useBreakerSync()` returns: `{ instance, events, reconciledStates, simulationResult, optimalPlan, conflicts, outboxEvents, telemetry, actions: { reportNodeStatus, requestResource, dispatchPlan, resolveConflict, ingestQrPayload, ingestRadioCode, setSimulatedOffline, trigger2gBlip, resetDemo, importTopologyJson } }`.
+  * `useUiStore()` manages: `scrubberMinute (0..240)`, `isPlaying60x` (`requestAnimationFrame` / `100ms` interval advancing `1 sim min` per `16.6ms` = `60x` real-time!), `selectedZone`, `selectedNodeId`, `isHoveringIntervention`, `activeDrawer ('NONE' | 'CONFLICT' | 'AIRGAP_IN' | 'TOPOLOGY_IMPORT')`, `activeCrewId (101 | 102 | 103)`.
+* **Done When:** Type-checks cleanly and updates `simulationResult` reactively in `<2 ms` whenever `events` or `scrubberMinute` changes.
+
+---
+
+### `T11` — `/hq` Tactical Warsaw SVG Map & Geometric Silhouettes
+* **Wave:** 3 *(depends on `T07`, `T10` + Claude Design styling)* | **Owner:** Agent 3 (HQ Cockpit)
+* **Files Owned:** `src/hq/WarsawMap.tsx`, `src/hq/NodeMarker.tsx`
+* **Task:** Render the dark offline Warsaw vector map (`#05070A` canvas, `#0C192C` Vistula, district labels) + dependency edges + geometric SVG silhouettes (`HEXAGON`, `DIAMOND`, `TRIANGLE`, `SQUARE_CROSS`, `OCTAGON`, `CIRCLE_BOLT`):
+  * Quiet `#1E293B` hairlines when nominal; animated directional pulsing red/amber `stroke-dashoffset` arcs along failing causal chains (`AC-02`).
+  * Striped amber/magenta conflict ring when `node.dispute !== null`.
+  * Dashed `#38BDF8` electric-cyan rescued path preview + `+360m` tags when `isHoveringIntervention` is true (`AC-08`).
+* **Done When:** Clicking/hovering nodes and scrubbing `0..240m` animates cascades at 60 FPS with zero external requests.
+
+---
+
+### `T12` — `/hq` Cockpit Panels (`TelemetryBar`, `FutureScrubber`, `TriageRail`, `ConflictDrawer`, `AirGapIngestModal`)
+* **Wave:** 3 *(depends on `T10`, `T11` + Claude Design components)* | **Owner:** Agent 3 (HQ Cockpit)
+* **Files Owned:** `src/hq/HQPage.tsx`, `src/hq/TelemetryBar.tsx`, `src/hq/FutureScrubber.tsx`, `src/hq/TriageRail.tsx`, `src/hq/ConflictDrawer.tsx`, `src/hq/AirGapIngestModal.tsx`
+* **Task:** Wire your Claude Design `/hq` layouts to `useBreakerSync()` and `useUiStore()`:
+  * Top 40px strip (`OFFLINE · 0 CLOUD`, `LAST DELTA: 28 B`, `COMMS WINDOW`, clickable `⚠ CRDT CONFLICT` pill, `[QR / RADIO IN]`).
+  * Bottom `TERAZ -> +240m` scrubber with `▶ PLAY 60×` and hatched `COMMS BLACKOUT ZONE` past `commsBlackoutHorizonMinute`.
+  * Right-hand Urgency Queue + `⚡ BREAK CASCADE` button (hover preview + 1-click `ZADYSPOJ`).
+  * `ConflictDrawer` showing Patrol `#103` (`40m` skewed clock) vs Basement `#102` (`0m` QR/Radio) + 1-click causal resolve (`AC-06`).
+  * `AirGapIngestModal` supporting live webcam `jsqr` scan + 19-char `BRK1-...` radio code paste/type + instant demo preset fallback.
+* **Done When:** Full `/hq` half of `docs/DEMO.md` works end-to-end.
+
+---
+
+### `T13` — `/field` Gloved-Hand `#000000` OLED Crew Terminal & Chaos Toolbar
+* **Wave:** 3 *(depends on `T10` + Claude Design `/field` components)* | **Owner:** Agent 4 (Field & Demo)
+* **Files Owned:** `src/field/FieldPage.tsx`, `src/field/ReportSheet.tsx`, `src/field/MissionBanner.tsx`, `src/field/QrOutboxModal.tsx`, `src/field/ChaosToolbar.tsx`
+* **Task:** Wire `/field` on pure `#000000` OLED background:
+  * Crew selector (`#101 Energetyka`, `#102 MPWiK`, `#103 Patrol`), `ONLINE/OFFLINE` switch, `N × 28 B OUTBOX` badge.
+  * Pinned `MISJA AKTYWNA` banner when HQ dispatches an asset, with 1-tap `[POTWIERDŹ PODPIĘCIE]` (`AC-09`).
+  * 2-tap `ReportSheet` (`>= 56px` touch targets) for status + resource request chips (`⚡ Agregat`, `⛽ Paliwo`, `💧 Woda`, `🔧 Ekipa`) (`AC-11`).
+  * `QrOutboxModal` rendering crisp static QR + 19-char `BRK1-...` VHF radio code.
+  * Discreet `ChaosToolbar` (keyboard shortcut `Shift+C` or footer drawer) with 1-click stage presets: `[1. Burza GPZ Praga]`, `[2. Wstrzyknij Konflikt Pompowni]`, `[3. 2s Blip 2G]`, `[4. Reset Demo (Shift+R)]`.
+* **Done When:** Presenter #2 can execute all `/field` steps of `docs/DEMO.md` one-handed on a phone in Airplane Mode.
+
+---
+
+### `T14` — Offline PWA Hardening, End-to-End Acceptance Suite & Final Polish
+* **Wave:** 3 *(final gate after `T11`–`T13`)* | **Owner:** Agent 1 + Agent 4
+* **Files Owned:** `src/__tests__/demoFlow.test.ts`, `README.md`
+* **Task:**
+  * Write an automated integration test (`demoFlow.test.ts`) running every step of `docs/DEMO.md` programmatically against `crdt.ts` + `cascade.ts` + `solver.ts` + `wireCodec.ts` (`AC-02`..`AC-10`).
+  * Build production PWA (`bun run build && bun run preview`), disable Wi-Fi, verify `F5` on `/hq` and `/field` (`0` failed requests, `AC-01`).
+  * Finalize `README.md` screenshots & technology documentation required by BHL rules before the `11:45` presentation deadline.
+* **Done When:** `tsc --noEmit`, `bun test`, and offline `F5` check all pass with zero warnings.
