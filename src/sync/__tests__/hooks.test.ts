@@ -1,4 +1,4 @@
-import { afterAll, afterEach, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { GlobalRegistrator } from '@happy-dom/global-registrator';
 import { StrictMode, createElement } from 'react';
@@ -20,7 +20,9 @@ import {
 } from '../transport.ts';
 
 // DOM globals must be registered before React / Testing Library load (AGENTS.md §8).
-GlobalRegistrator.register({ url: 'http://localhost/' });
+if (!GlobalRegistrator.isRegistered) {
+  GlobalRegistrator.register({ url: 'http://localhost/' });
+}
 const rtl = await import('@testing-library/react');
 const { useUiStore, MAX_SCRUBBER_MINUTE, PLAYBACK_TICK_MS } = await import(
   '../../store/useUiStore.ts'
@@ -43,6 +45,13 @@ function createTestDb(): BreakerDexieDb {
   return db;
 }
 
+beforeAll(() => {
+  // Another test file's afterAll may have called unregister() before this suite runs.
+  if (!GlobalRegistrator.isRegistered) {
+    GlobalRegistrator.register({ url: 'http://localhost/' });
+  }
+});
+
 afterEach(async () => {
   rtl.cleanup();
   useUiStore.getState().resetUi();
@@ -53,7 +62,9 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
-  await GlobalRegistrator.unregister();
+  if (GlobalRegistrator.isRegistered) {
+    await GlobalRegistrator.unregister();
+  }
 });
 
 describe('useUiStore — Tactical Client UI State', () => {
@@ -670,6 +681,7 @@ describe('T10b — End-to-End /field <-> /hq Real Provider via createBreakerSync
     // 2. /field comes online -> 28 B crosses BroadcastChannel, /hq cascade ignites, /field outbox drains!
     await rtl.act(async () => {
       fieldHook.result.current.actions.setSimulatedOffline(false);
+      await new Promise((res) => setTimeout(res, 25));
     });
 
     await rtl.waitFor(() => {
@@ -697,6 +709,7 @@ describe('T10b — End-to-End /field <-> /hq Real Provider via createBreakerSync
 
     await rtl.act(async () => {
       await hqHook.result.current.actions.dispatchPlan(plan);
+      await new Promise((res) => setTimeout(res, 25));
     });
 
     await rtl.waitFor(() => {
@@ -720,6 +733,7 @@ describe('T10b — End-to-End /field <-> /hq Real Provider via createBreakerSync
     // 4. Warm up and verify resetDemo() clears BOTH breaker-hq and breaker-field in <10 ms!
     await rtl.act(async () => {
       await hqHook.result.current.actions.resetDemo();
+      await new Promise((res) => setTimeout(res, 20));
     });
     await rtl.act(async () => {
       await hqHook.result.current.actions.reportNodeStatus({
@@ -727,6 +741,7 @@ describe('T10b — End-to-End /field <-> /hq Real Provider via createBreakerSync
         status: 'DOWN',
         bufferMinutes: 0,
       });
+      await new Promise((res) => setTimeout(res, 25));
     });
     await rtl.waitFor(() => {
       expect(fieldHook.result.current.events).toHaveLength(1);
@@ -737,6 +752,7 @@ describe('T10b — End-to-End /field <-> /hq Real Provider via createBreakerSync
       const t0 = performance.now();
       await hqHook.result.current.actions.resetDemo();
       resetElapsedMs = performance.now() - t0;
+      await new Promise((res) => setTimeout(res, 25));
     });
     expect(resetElapsedMs).toBeLessThan(10);
 
