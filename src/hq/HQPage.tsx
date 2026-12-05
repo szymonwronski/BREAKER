@@ -67,7 +67,7 @@ export function HQPage() {
       className="flex min-h-dvh flex-col bg-canvas font-sans text-[14px] leading-4.5 text-text tabular-nums lg:h-dvh"
     >
       <TelemetryBar />
-      <div className="flex min-h-0 flex-auto flex-wrap">
+      <div className="flex min-h-0 flex-auto flex-wrap lg:flex-nowrap">
         <div className="flex min-w-0 flex-[999_1_640px] flex-col border-r border-line">
           <ScrubPreviewBanner />
           <div className={cx('brk-map-ground relative flex-auto overflow-hidden', scrubbed ? 'min-h-[560px]' : 'min-h-[600px]')}>

@@ -1,7 +1,7 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from 'react'
 import { MAX_SCRUBBER_MINUTE, useUiStore } from '../store/useUiStore.ts'
 import { useBreakerSync } from '../sync/useBreakerSync.ts'
-import { cx, MINUTES_PER_CELL, PixelIcon, RUNWAY_CELLS } from '../ui/index.ts'
+import { cx, MINUTES_PER_CELL, PixelIcon, RUNWAY_CELLS, Shape, shapeKindFor, type ShapeKind, type ShapeState } from '../ui/index.ts'
 
 const UPPER = 'font-mono uppercase tracking-[0.04em]'
 const TAG = `${UPPER} text-[12px] font-medium`
@@ -30,12 +30,10 @@ function useShownResult() {
   return useUiStore((s) => s.isHoveringIntervention) ? previewResult : simulationResult
 }
 
-function FailureMarker({ minute }: { minute: number }) {
+function FailureMarker({ minute, kind, state }: { minute: number; kind: ShapeKind; state: ShapeState }) {
   return (
     <span data-component="FailureMarker" data-minute={minute} className="absolute top-0.5" style={{ left: `calc(${pct(minute)} - 7px)` }}>
-      <svg aria-hidden="true" width="14" height="14" viewBox="0 0 7 7" className="pixelated block flex-none">
-        <path d="M3 0h1v1h-1zM2 1h3v1h-3zM1 2h2v1h-2zM4 2h2v1h-2zM0 3h2v1h-2zM3 3h1v1h-1zM5 3h2v1h-2zM1 4h2v1h-2zM4 4h2v1h-2zM2 5h3v1h-3zM3 6h1v1h-1z" fill="#ff6b2c" />
-      </svg>
+      <Shape kind={kind} state={state} size={22} className="size-3.5" />
     </span>
   )
 }
@@ -68,14 +66,15 @@ function TimelineScrubber() {
   const blackout = result.commsBlackoutHorizonMinute
   const blackoutCell = blackout === null ? RUNWAY_CELLS : Math.floor(blackout / MINUTES_PER_CELL)
   const elapsedCells = Math.ceil(minute / MINUTES_PER_CELL)
-  const shownIds = new Set(instance.nodes.filter((n) => n.type !== 'BACKUP_SOURCE').map((n) => n.id))
-  const markers = [
-    ...new Set(
-      result.urgencyQueue
-        .filter((f) => shownIds.has(f.nodeId) && f.failsAtMinute !== null && f.failsAtMinute > 0 && f.failsAtMinute < MAX_SCRUBBER_MINUTE)
-        .map((f) => f.failsAtMinute!),
-    ),
-  ]
+  // One marker per failure up to the GSM blackout (hq-1): the facility's own shape, in its state.
+  const lastMarker = blackout ?? MAX_SCRUBBER_MINUTE - 1
+  const markers = result.urgencyQueue.flatMap((f) => {
+    const node = instance.nodes.find((n) => n.id === f.nodeId)
+    const kind = node ? shapeKindFor(node.silhouette) : null
+    if (!kind || f.failsAtMinute === null || f.failsAtMinute <= 0 || f.failsAtMinute > lastMarker) return []
+    const state: ShapeState = f.rescuedByIntervention ? 'rescued' : f.hasUnresolvedConflict ? 'conflict' : f.failsAtMinute <= minute ? 'down' : 'buffer'
+    return [{ id: f.nodeId, minute: f.failsAtMinute, kind, state }]
+  })
   // The label moves clear of the playhead when it sits just past the blackout start (hq-5).
   const labelOffset = blackout !== null && minute > blackout - 5 && minute < blackout + 40 ? 84 : 12
 
@@ -144,12 +143,15 @@ function TimelineScrubber() {
           Zanik GSM
         </span>
       )}
+      {blackout === null && markers.length === 0 && (
+        <span className={cx(UPPER, 'absolute top-px right-0 whitespace-nowrap text-[11px] leading-3.5 text-text-3')}>Brak zdarzeń w oknie 4h</span>
+      )}
       <span className={AXIS_LABEL} style={{ left: 0 }}>T0 {clockAt(0)}</span>
       {[1, 2, 3].map((h) => (
         <span key={h} className={cx(AXIS_LABEL, '-translate-x-1/2')} style={{ left: pct(h * 60) }}>+{h}h</span>
       ))}
       <span className={cx(AXIS_LABEL, '-translate-x-full')} style={{ left: '100%' }}>+4h</span>
-      {markers.map((m) => <FailureMarker key={m} minute={m} />)}
+      {markers.map((m) => <FailureMarker key={m.id} minute={m.minute} kind={m.kind} state={m.state} />)}
       <PlayheadThumb minute={minute} />
     </div>
   )

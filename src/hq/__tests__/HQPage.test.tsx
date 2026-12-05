@@ -76,6 +76,8 @@ describe('HQ·0 nominal and inspector (step 0)', () => {
     expect(one('SimulateNodeFailureButton').dataset.target).toBe('gpz-praga-polnoc')
     expect(one('ReserveReady').textContent).toContain('2× AGREGAT (250/160 kVA)')
     expect(one('ReserveReady').textContent).toContain('1× CYSTERNA (10 000 L)')
+    expect(one('TimelineScrubber').textContent).toContain('Brak zdarzeń w oknie 4h')
+    expect(all('FailureMarker')).toEqual([])
   })
 
   test('closing the inspector keeps the drill; firing it starts the cascade and the queue', async () => {
@@ -121,7 +123,7 @@ describe('HQ·1 active cascade (step 2)', () => {
     expect(one('LinkStatus').textContent).toContain('[ DELTA: 28 B ]')
     expect(one('SimulateInterventionButton').textContent).toContain('[ 2 AGREGATY ]')
     expect(one('TimelineScrubber').querySelectorAll('[data-blackout]').length).toBe(16)
-    expect(all('FailureMarker').map((m) => Number(m.dataset.minute))).toEqual([18, 55, 65, 82, 93, 108, 113, 130])
+    expect(all('FailureMarker').map((m) => Number(m.dataset.minute))).toEqual([18, 55, 65, 82])
   })
 
   test('a queue row opens the inspector; closing it returns to the queue', () => {
@@ -200,7 +202,8 @@ describe('timeline scrubber', () => {
     expect(queue.textContent).toContain('[ 5 PADŁO · 4 ZAGROŻONE ]')
     expect(failedIds()).toEqual(['gpz-praga-polnoc', 'pompownia-praga', 'schron-osir-targowek', 'szpital-praski-dializy', 'lte-praga-centralna'])
     const poz = all('QueueRow', rail()).find((r) => r.dataset.nodeId === 'przychodnia-jagiellonska')!
-    expect(poz.textContent).toContain('za 3m')
+    expect(poz.textContent).toContain('Woda (brak ciśnienia) · za 3m')
+    expect(poz.textContent).not.toContain('pacj.')
     expect(all('QueueRow', rail()).find((r) => r.dataset.nodeId === 'pompownia-praga')!.textContent).toContain('PADŁ T+18m')
   })
 })
@@ -246,6 +249,8 @@ describe('HQ·5 dispatched (step 8)', () => {
     expect(one('CommsHorizon').dataset.state).toBe('stable')
     expect(one('LinkStatus').textContent).toContain('[ DELTA: 56 B ]')
     expect(all('QueueRow', rail()).find((r) => r.dataset.nodeId === 'schron-sp50-praga')!.dataset.state).toBe('rescued')
+    // Rescued nodes fail later than the static plan; that is not drift.
+    expect(all('DriftBadge')).toEqual([])
   })
 })
 

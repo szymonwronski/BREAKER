@@ -56,6 +56,12 @@ function shapeStateOf(forecast: NodeCascadeForecast | undefined): ShapeState {
   return 'buffer'
 }
 
+/** In the queue every node is under threat: alert dither until it is down, conflicted or rescued. */
+function queueShapeState(forecast: NodeCascadeForecast): ShapeState {
+  const state = shapeStateOf(forecast)
+  return state === 'nominal' ? 'buffer' : state
+}
+
 function NodeGlyph({ node, state }: { node: InfrastructureNode; state: ShapeState }) {
   const kind = shapeKindFor(node.silhouette)
   if (!kind) return <PixelIcon name="gen" size={16} className={state === 'nominal' ? 'text-text-2' : 'text-alert'} />
@@ -66,7 +72,7 @@ interface QueueEntry {
   readonly node: InfrastructureNode
   readonly forecast: NodeCascadeForecast
   readonly failsAt: number
-  /** The static plan's minute when it differs from the live forecast (NOTES §8). */
+  /** The static plan's minute when the live forecast fails earlier (NOTES §8). */
   readonly catalogFailsAt: number | null
 }
 
@@ -88,16 +94,16 @@ function QueueRow({ entry, scrubberMinute }: { entry: QueueEntry; scrubberMinute
     >
       <div className="flex min-w-0 flex-col gap-1">
         <span className="flex items-center gap-2.5">
-          <NodeGlyph node={node} state={shapeStateOf(forecast)} />
+          <NodeGlyph node={node} state={queueShapeState(forecast)} />
           <span className="truncate text-[15px] font-medium leading-5">{node.shortLabel}</span>
         </span>
-        <span className={cx(SUBTITLE, 'text-text-2')}>
-          {reason} · {peopleLabel(node)}
-          {scrubberMinute > 0 && ` · za ${failsAt - scrubberMinute}m`}
+        <span className={cx(SUBTITLE, 'truncate text-text-2')}>
+          {/* Off T0 the minutes left replace the head count, so the line stays on one row (hq-5). */}
+          {reason} · {scrubberMinute > 0 ? `za ${failsAt - scrubberMinute}m` : peopleLabel(node)}
         </span>
         {catalogFailsAt !== null && drift !== null && (
-          <span data-component="DriftBadge" data-state={drift < 0 ? 'earlier' : 'later'} className={cx(SUBTITLE, 'text-text-3')}>
-            Plan stat.: <s>{catalogFailsAt}m</s> <span className="text-alert">({drift > 0 ? `+${drift}` : drift}m)</span>
+          <span data-component="DriftBadge" data-state="earlier" className={cx(SUBTITLE, 'text-text-3')}>
+            Plan stat.: <s>{catalogFailsAt}m</s> <span className="text-alert">({drift}m)</span>
           </span>
         )}
       </div>
@@ -222,7 +228,8 @@ function CriticalQueue() {
       node,
       forecast,
       failsAt: forecast.failsAtMinute,
-      catalogFailsAt: catalog !== null && catalog !== forecast.failsAtMinute ? catalog : null,
+      // Only reality running ahead of the binder is drift; a dispatched asset pushing a failure later is not.
+      catalogFailsAt: catalog !== null && forecast.failsAtMinute < catalog ? catalog : null,
     })
   }
   // Roots that are already down (T+0) always sit in the failed strip, so the countdown starts at the first future failure.
@@ -320,6 +327,8 @@ function NominalRail() {
           </div>
         )
       )}
+      {/* Keeps the inspector's corner brackets clear of the reserve hairline. */}
+      <div aria-hidden="true" className="h-6 flex-none" />
       <ReserveReady />
     </div>
   )
