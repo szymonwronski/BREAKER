@@ -4,20 +4,16 @@ import { createBrowserRouter, Navigate, RouterProvider, type RouteObject } from 
 // Placeholders until T12 (src/hq/HQPage.tsx) and T13 (src/field/FieldPage.tsx) land.
 function HqPlaceholder() {
   return (
-    <main data-testid="route-hq" className="min-h-dvh bg-canvas p-4 text-fg">
-      <h1 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-fg-secondary">
-        BREAKER // MCZK WARSZAWA
-      </h1>
+    <main data-testid="route-hq" className="min-h-dvh bg-canvas p-4 text-text">
+      <h1 className="brk-tag text-[11px] font-medium leading-4 text-text-2">BREAKER // MCZK WARSZAWA</h1>
     </main>
   )
 }
 
 function FieldPlaceholder() {
   return (
-    <main data-testid="route-field" className="min-h-dvh bg-oled p-4 text-fg">
-      <h1 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-fg-secondary">
-        BREAKER // FIELD TERMINAL
-      </h1>
+    <main data-testid="route-field" className="min-h-dvh bg-oled p-4 text-text">
+      <h1 className="brk-tag text-[11px] font-medium leading-4 text-text-2">BREAKER // FIELD TERMINAL</h1>
     </main>
   )
 }

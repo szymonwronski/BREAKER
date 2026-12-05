@@ -1,0 +1,126 @@
+/* BREAKER design tokens: locked v4 system. Copy of design/tokens.css (the reference stays untouched).
+   Differences from the reference, nothing else:
+     1. no remote font import: fonts are bundled through @fontsource (see src/index.css);
+     2. base rules and .brk-* classes sit in cascade layers, so Tailwind utilities can override them;
+     3. two values used by the design screens but missing from the reference, at the end of :root.
+   The @theme block generates bg-canvas, text-alert, border-line-2, font-mono, font-display, ... */
+
+@theme {
+  --color-canvas: #0b0b0a;
+  --color-map: #0f0f0e;
+  --color-panel: #141413;
+  --color-card: #1b1b19;
+  --color-cell-off: #242421;
+  --color-ring-off: #2a2a27;
+  --color-text: #ecebe4;
+  --color-text-2: #b0afa6;
+  --color-text-3: #85847b;
+  --color-alert: #ff6b2c;
+  --color-rescue: #5fd4f4;
+  --color-water: #3552e8;
+  --color-oled: #000000;
+  --color-line: rgba(236,235,228,0.08);
+  --color-line-2: rgba(236,235,228,0.16);
+  --color-alert-tint: rgba(255,107,44,0.10);
+  --color-rescue-tint: rgba(95,212,244,0.08);
+  --color-rescue-margin: rgba(95,212,244,0.25);
+  --font-sans: "Geist", "Inter", system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, Menlo, monospace;
+  --font-display: "Doto", "Geist Mono", ui-monospace, monospace;
+  --radius-*: initial;
+  --radius-none: 0px;
+  --spacing: 4px;
+}
+
+:root {
+  --brk-canvas: #0b0b0a; /* App and slide background */
+  --brk-map: #0f0f0e; /* Map ground under the dot grid */
+  --brk-panel: #141413; /* Rails, modals, cards on canvas */
+  --brk-card: #1b1b19; /* Raised cards, inspector, conflict rail */
+  --brk-cell-off: #242421; /* Empty runway cells, inner ring track */
+  --brk-ring-off: #2a2a27; /* Empty outer ring cells */
+  --brk-text: #ecebe4; /* Primary text, white stripes, playhead */
+  --brk-text-2: #b0afa6; /* Secondary text, labels */
+  --brk-text-3: #85847b; /* Meta text, nominal outlines, grid */
+  --brk-alert: #ff6b2c; /* Danger: down (solid) and on buffer (dither) */
+  --brk-rescue: #5fd4f4; /* Rescue preview, commit actions, success */
+  --brk-water: #3552e8; /* Vistula only. Never UI. */
+  --brk-oled: #000000; /* /field background (OLED) */
+  --brk-line: rgba(236,235,228,0.08); /* Hairline borders */
+  --brk-line-2: rgba(236,235,228,0.16); /* Stronger hairlines, inputs */
+  --brk-alert-tint: rgba(255,107,44,0.10); /* Alert switch background */
+  --brk-rescue-tint: rgba(95,212,244,0.08); /* Rescue/success background */
+  --brk-rescue-margin: rgba(95,212,244,0.25); /* Runway cells between ETA and limit */
+  --brk-font-sans: "Geist", "Inter", system-ui, sans-serif;
+  --brk-font-mono: "Geist Mono", ui-monospace, Menlo, monospace;
+  --brk-font-display: "Doto", "Geist Mono", ui-monospace, monospace;
+  --brk-bracket: var(--brk-text);
+  --brk-bracket-size: 12px;
+  --brk-bracket-weight: 2px;
+  --brk-bracket-inset: -5px;
+  color-scheme: dark;
+
+  /* Added: used by the design screens, not named in design/tokens.css */
+  --brk-rescue-ink: #0e3a47; /* Meta text on the commit switch (hq-3 DispatchButton) */
+  --brk-scrim: rgba(0,0,0,0.74); /* Modal scrim (hq-4, stage-chaos-and-import) */
+}
+
+@layer base {
+  *, *::before, *::after { border-radius: 0 !important; }
+  body { margin: 0; background: var(--brk-canvas); color: var(--brk-text); font-family: var(--brk-font-sans);
+         font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--brk-rescue); outline-offset: 2px; }
+}
+
+@layer components {
+  /* Typography roles */
+  .brk-countdown { font-family: var(--brk-font-display); font-weight: 900; letter-spacing: 0; }   /* Doto: countdowns, KPIs only */
+  .brk-tag { font-family: var(--brk-font-mono); text-transform: uppercase; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; }
+  .brk-mono { font-family: var(--brk-font-mono); font-variant-numeric: tabular-nums; }
+  .tnum { font-variant-numeric: tabular-nums; }
+
+  /* Corner brackets: the tactical frame on switches, cards, modals. Set --brk-bracket to recolour. */
+  .brk-brackets { position: relative; }
+  .brk-brackets::before {
+    content: ""; position: absolute; inset: var(--brk-bracket-inset); pointer-events: none;
+    --s: var(--brk-bracket-size); --w: var(--brk-bracket-weight); --c: var(--brk-bracket);
+    background:
+      linear-gradient(var(--c) 0 0) top left / var(--s) var(--w) no-repeat,
+      linear-gradient(var(--c) 0 0) top left / var(--w) var(--s) no-repeat,
+      linear-gradient(var(--c) 0 0) top right / var(--s) var(--w) no-repeat,
+      linear-gradient(var(--c) 0 0) top right / var(--w) var(--s) no-repeat,
+      linear-gradient(var(--c) 0 0) bottom left / var(--s) var(--w) no-repeat,
+      linear-gradient(var(--c) 0 0) bottom left / var(--w) var(--s) no-repeat,
+      linear-gradient(var(--c) 0 0) bottom right / var(--s) var(--w) no-repeat,
+      linear-gradient(var(--c) 0 0) bottom right / var(--w) var(--s) no-repeat;
+  }
+  .brk-brackets--alert { --brk-bracket: var(--brk-alert); }
+  .brk-brackets--rescue { --brk-bracket: var(--brk-rescue); }
+
+  /* Tactical switches (primary actions). Never a solid white button. */
+  .brk-switch { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 56px; padding: 0 14px;
+                font: 500 13px/16px var(--brk-font-mono); text-transform: uppercase; letter-spacing: 0.04em; cursor: pointer; }
+  .brk-switch--alert { background: var(--brk-alert-tint); color: var(--brk-alert); border: 1px solid var(--brk-alert); --brk-bracket: var(--brk-alert); }
+  .brk-switch--neutral { background: transparent; color: var(--brk-text); border: 1px solid var(--brk-text); }
+  .brk-switch--commit { background: var(--brk-rescue); color: var(--brk-canvas); border: 1px solid var(--brk-rescue); --brk-bracket: var(--brk-rescue); }
+
+  /* 50% Bayer dither (on-buffer fill) and white diagonal stripes (conflict) */
+  .brk-dither-50 { background-image: conic-gradient(currentColor 25%, transparent 0 50%, currentColor 0 75%, transparent 0);
+                   background-size: 4px 4px; image-rendering: pixelated; }
+  .brk-stripes { background: repeating-linear-gradient(135deg, var(--brk-text) 0 2px, transparent 2px 5px); }
+  .brk-stripes--alert { background: repeating-linear-gradient(135deg, var(--brk-alert) 0 2px, transparent 2px 5px); }
+
+  /* Signature: the 10-minute pixel runway. 24 children = 4 hours. */
+  .brk-runway { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 2px; height: 6px; }
+  .brk-runway > span { background: var(--brk-cell-off); }
+  .brk-runway > span[data-on] { background: var(--brk-alert); }
+  .brk-runway--rescue > span[data-on] { background: var(--brk-rescue); }
+  .brk-runway > span[data-margin] { background: var(--brk-rescue-margin); }
+  .brk-runway > span[data-blackout] { background: repeating-linear-gradient(135deg, var(--brk-alert) 0 2px, transparent 2px 5px); }
+
+  /* Map ground: 8px dot matrix */
+  .brk-map-ground { background-color: var(--brk-map); background-image: radial-gradient(rgba(236,235,228,0.045) 1px, transparent 1.2px); background-size: 8px 8px; }
+
+  /* Pixel art and portraits */
+  .pixelated { image-rendering: pixelated; shape-rendering: crispEdges; }
+}
