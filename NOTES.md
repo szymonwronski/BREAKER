@@ -6,6 +6,44 @@
 
 ---
 
+## T15 Resolution Ledger (Post-Wave-1 Gate, 2026-12-05)
+
+> Every item below is **FIXED** (commit on `feat/T15-stabilization`) or **HANDED OFF** (written into the owning task's spec in `docs/TASKS.md` as a "T15 handoffs" block). **Zero items remain open.** Regression guards live in `src/__tests__/stabilization.test.ts`.
+
+**Coordinator decisions (2026-12-05):** §1.1 fix both engine and codec · N1 fix the narration, not the solver · §3.6 repoint references, keep `DESIGN.md` deleted · §1.5 `@vitejs/plugin-basic-ssl` · §2.7 `EDGE_OVERRIDE` out of scope (DEMO scope law) · §4.4 reset budget `<50 ms`.
+
+| Item | Status | Where |
+| :--- | :--- | :--- |
+| 1.1 Radio `G` → `CRITICAL` | **FIXED** `a7c5769`. Worse than predicted: on the radio path the cascade engine did not rescue the pump after `ZADYSPOJ` (hospital stayed `T+47m`) while the solver claimed it saved it. `cascade.ts` now restores a `BACKUP`/`CRITICAL` node whose buffer runs out before an applicable asset's ETA exactly like `DOWN` (matches `solver.ts`'s late-placement model; covers field `BACKUP 0m` too), and radio `G` decodes to `DOWN`. | `src/engine/cascade.ts`, `contracts/wireCodec.ts` |
+| 1.2 Radio reports are new leaves | **HANDED OFF** → `T10` (keep `parentHash: 0`), `T12` (collapse identical leaves) | `docs/TASKS.md` |
+| 1.3 Dispatch does not calm the cascade | **HANDED OFF** → `T10` (+ extra Done-When), `T14` | `docs/TASKS.md` |
+| 1.4 Pass assets to the reconciler | **HANDED OFF** → `T10` | `docs/TASKS.md` |
+| 1.5 HTTPS for the phone | **FIXED** `7a871df` — self-signed HTTPS on all interfaces for `dev`/`preview`; relay `wss://` via `BREAKER_TLS_CERT`/`BREAKER_TLS_KEY`. Rehearsal → `T14`; pre-stage step 0 in `docs/DEMO.md`. | `vite.config.ts`, `server/relay.ts` |
+| 2.1–2.5 Contract comments | **FIXED** `57da39c` (comments only, no type changes) | `contracts/api.ts` |
+| 2.6 Spike reconciler vs SPEC | **FIXED** `57da39c` (independent bounds; spike output unchanged) | `scripts/spike.ts` |
+| 2.7 `EDGE_OVERRIDE` from the wire | **FIXED** `57da39c` — documented as out of scope | `contracts/api.ts` |
+| 3.1 Typecheck coverage | **FIXED** — `server/` by `T06`; `scripts/` + `contracts/` by `tsconfig.scripts.json` in `918d9bb` | `tsconfig*.json` |
+| 3.2 `noUncheckedIndexedAccess` rebases | **FIXED** — all Wave 1 branches merged green under the flag | — |
+| 3.3 / 3.4 Test conventions, `public/` race | **FIXED** `918d9bb` — documented in `AGENTS.md`. Also found: `AGENTS.md` and the `TASKS.md` protocol prescribed `tsc --noEmit`, which checks nothing; now `bun run typecheck` (+ `pipefail` advice). | `AGENTS.md`, `docs/TASKS.md` |
+| 3.5 App placeholders | **HANDED OFF** → `T12`, `T13` + `src/App.tsx` owner | `docs/TASKS.md` |
+| 3.6 Deleted `DESIGN.md` references | **FIXED** `918d9bb` — repointed to `src/index.css` + `git show 053a0ed^:docs/DESIGN.md` | `AGENTS.md`, `docs/TASKS.md` |
+| 4.1–4.3 Doc drift | **FIXED** `2647233` | `TECH_STACK.md`, `docs/ARCHITECTURE.md` |
+| 4.4 Reset budget | **FIXED** `2647233` — `SPEC.md` AC-12 now `<50 ms` | `docs/SPEC.md` |
+| 4.5 `ingestEvents` funnel | **HANDED OFF** → `T10` | `docs/TASKS.md` |
+| 5 Housekeeping | **FIXED** — merged branches and worktrees removed | — |
+| 6.1 Shared IndexedDB | **HANDED OFF** → `T08`, `T10` | `docs/TASKS.md` |
+| 6.2 Topology import keeps events | **HANDED OFF** → `T10` (recommended: reset the log) | `docs/TASKS.md` |
+| 7.1 ODbL attribution | **HANDED OFF** → `T11` (map corner), `T14` (README) | `docs/TASKS.md` |
+| 7.2 Basemap regeneration | **FIXED** — script now typechecked by `bun run typecheck` (`918d9bb`); the manual `tsc` command in §7.2 is obsolete | — |
+| 7.3 `szpital-kopernika` coordinates | **FIXED (verified, no change)** — OSM: "Warszawski Szpital dla Dzieci", ul. Mikołaja Kopernika, 138 m from the seeded point; the name refers to the street. (`szpital-praski-dializy` is ~430 m north of its OSM position, same bank — harmless.) | — |
+| 8 Mentor critique | **HANDED OFF** → `T10`, `T12` (already in their specs) | `docs/TASKS.md` |
+| **N1** `DEMO.md` promised `86%` (solver: `58.7%`) and rescued `POZ Jagiellońska`/`Schron SP 50` (only delayed) | **FIXED** `2647233` — Act III narrates the computed values (`58.7% · 82,700 OSÓB · 2 SZPITALE`); `stabilization.test.ts` fails if narration and engine/solver ever diverge | `docs/DEMO.md` |
+| **N2** Rescued nodes report `statusAtScrubber: 'BACKUP'` | **HANDED OFF** → `T11` (paint cyan `RESCUED`) | `docs/TASKS.md` |
+| **N3** `urgencyQueue` starts with the DOWN GPZ at `T+0` | **HANDED OFF** → `T12` (separate DOWN strip) | `docs/TASKS.md` |
+| **N4** `rescuedByIntervention` is also `true` for merely delayed nodes | **HANDED OFF** → `T11` (`SAVED` only when `failsAtMinute === null`) | `docs/TASKS.md` |
+
+---
+
 ## 1. Demo-path risks
 
 ### 1.1 [DEMO RISK] Radio code `G` decodes to `CRITICAL`, not `DOWN`
@@ -101,8 +139,8 @@ Behaviour is implemented and tested in `src/sync/crdt.ts`. The contract comments
 
 ## 5. Repo housekeeping (current state)
 
-- `feat/T01-pwa-shell`, `feat/T04-pessimistic-crdt`, `docs/T15-stabilization-gate`: merged into `main` and pushed. The local branches and the `../breaker-T04` worktree can be deleted.
-- `feat/T07-warsaw-geojson`: worktree at `../breaker-T07`. Remove it after merging (`git worktree remove ../breaker-T07`).
+- All Wave 1 branches are merged; the `T01`/`T04`/`T07`/docs local branches and the `../breaker-T04`, `../breaker-T07` worktrees were removed during `T15`.
+- `feat/T15-stabilization`: worktree at `../breaker-T15`. Remove it after merging (`git worktree remove ../breaker-T15`).
 
 ---
 
