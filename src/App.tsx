@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { createBrowserRouter, Navigate, RouterProvider, type RouteObject } from 'react-router-dom'
+import { BrkSprites } from './ui/BrkSprites.tsx'
 
 // Placeholders until T12 (src/hq/HQPage.tsx) and T13 (src/field/FieldPage.tsx) land.
 function HqPlaceholder() {
@@ -29,5 +30,10 @@ export const appRoutes: RouteObject[] = [
 
 export default function App() {
   const [router] = useState(() => createBrowserRouter(appRoutes))
-  return <RouterProvider router={router} />
+  return (
+    <>
+      <BrkSprites />
+      <RouterProvider router={router} />
+    </>
+  )
 }
