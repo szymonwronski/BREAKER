@@ -101,8 +101,8 @@ Behaviour is implemented and tested in `src/sync/crdt.ts`. The contract comments
 
 ## 5. Repo housekeeping (current state)
 
-- `feat/T01-pwa-shell`: merged into `main` and pushed. The local branch still exists and can be deleted.
-- `feat/T04-pessimistic-crdt`: 2 commits, **not merged/pushed**. The worktree is at `../breaker-T04`; remove it after merging (`git worktree remove ../breaker-T04`).
+- `feat/T01-pwa-shell`, `feat/T04-pessimistic-crdt`, `docs/T15-stabilization-gate`: merged into `main` and pushed. The local branches and the `../breaker-T04` worktree can be deleted.
+- `feat/T07-warsaw-geojson`: worktree at `../breaker-T07`. Remove it after merging (`git worktree remove ../breaker-T07`).
 
 ---
 
@@ -121,3 +121,21 @@ Behaviour is implemented and tested in `src/sync/crdt.ts`. The contract comments
 - **Problem:** Events identify nodes only by `nodeNumericId`. After a topology swap, old events attach to whichever node now has that number, or to none.
 - **Fix:** Decide in `T10` (`importTopologyJson`): call `resetDemoEvents()` after a swap, or keep the log deliberately.
 - **Owner:** `T10`.
+
+---
+
+## 7. Added by `T07` (offline basemap)
+
+### 7.1 [INTEGRATION] ODbL attribution must be visible
+- `public/warsaw.geojson` is derived from OpenStreetMap (ODbL). Its top-level `attribution` field holds `© OpenStreetMap contributors (ODbL)`, and `parseWarsawBasemap()` exposes it as `basemap.attribution`.
+- **Required:** `T11` renders it in a corner of the `/hq` map (small `--text-muted` label). `T14` credits OpenStreetMap in `README.md`.
+- **Owner:** `T11` + `T14`.
+
+### 7.2 Regenerating the basemap
+- `bun run scripts/build-warsaw-geojson.ts [--cache <file>] [--refresh]`. This is the only dev-time network access (Overpass API). The public endpoint is often overloaded, so the script retries with exponential backoff. Do not put personal data (e.g. an email) in its User-Agent.
+- The script is not covered by `bun run typecheck` until `T15` adds `tsconfig.scripts.json` (§3.1). Until then, check it with `bunx tsc --noEmit --strict --noUncheckedIndexedAccess --moduleResolution bundler --module ESNext --target ES2022 --allowImportingTsExtensions --skipLibCheck --types bun scripts/build-warsaw-geojson.ts`.
+
+### 7.3 [DOCS] Verify `szpital-kopernika` coordinates
+- `contracts/sampleData.ts` places it at `52.2375, 21.0212` (Powiśle, left bank, zone `SRODMIESCIE`). All T07 bank-side tests pass with this position.
+- The real Szpital Dziecięcy im. M. Kopernika *may* be on the right bank (ul. Niekłańska, Saska Kępa). This is **unverified**. If confirmed, moving it changes its zone and the `DEMO.md` "cross-river pressure drop" story, so decide deliberately.
+- **Owner:** contracts owner (via `T15`).
