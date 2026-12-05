@@ -965,13 +965,18 @@ describe('T10b — End-to-End /field <-> /hq Real Provider via createBreakerSync
     });
     await rtl.waitFor(() => {
       expect(h1.result.current.telemetry.relayState).toBe('DISABLED');
+      const hellos = hub.sentMessages.filter(
+        (m) => (m.data as { kind?: string } | null)?.kind === 'HELLO'
+      );
+      expect(hellos).toHaveLength(1);
     });
+    await new Promise((res) => setTimeout(res, 15));
     expect(wsUrls).toEqual([]);
-    // StrictMode double-mount must emit at most ONE HELLO on BroadcastChannel!
-    const hellos = hub.sentMessages.filter(
+    // StrictMode double-mount must still have emitted only ONE HELLO on BroadcastChannel!
+    const hellosAfterSettle = hub.sentMessages.filter(
       (m) => (m.data as { kind?: string } | null)?.kind === 'HELLO'
     );
-    expect(hellos).toHaveLength(1);
+    expect(hellosAfterSettle).toHaveLength(1);
     h1.unmount();
 
     // Opt-in (?relay=1 on https:): connects to wss://<hostname>:8787 exactly once even under StrictMode!
