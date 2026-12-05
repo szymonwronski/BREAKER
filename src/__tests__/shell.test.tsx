@@ -1,5 +1,5 @@
 import { afterAll, afterEach, describe, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
@@ -93,6 +93,9 @@ describe('PWA production build', () => {
       const work = mkdtempSync(join(tmpdir(), 'breaker-t01-'))
       const publicDir = join(work, 'public')
       const outDir = join(work, 'dist')
+      // With a non-default publicDir, pwaAssets writes generated icons next to public/favicon.svg; undo that.
+      const repoPublic = join(ROOT, 'public')
+      const publicBefore = new Set(readdirSync(repoPublic))
       try {
         // public/warsaw.geojson is owned by T07; prove the glob with a fixture instead.
         mkdirSync(publicDir)
@@ -116,6 +119,9 @@ describe('PWA production build', () => {
         expect(sw).toContain('NavigationRoute')
       } finally {
         rmSync(work, { recursive: true, force: true })
+        for (const f of readdirSync(repoPublic)) {
+          if (!publicBefore.has(f)) rmSync(join(repoPublic, f), { force: true })
+        }
       }
     },
     60_000,
