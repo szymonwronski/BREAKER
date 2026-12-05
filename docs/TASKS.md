@@ -2,7 +2,7 @@
 
 > **Workflow Strategy:**  
 > * **Humans + Claude Design** own the **Design System & Visual Screen Layouts** (`docs/DESIGN.md`) so the UI looks bespoke and zero-slop.  
-> * **AI Coding Agents** execute the **14 modular tasks below concurrently** across 3 waves, exposing clean headless TypeScript engines + a single `useBreakerSync()` hook that plugs straight into your Claude Design screens with zero friction!
+> * **AI Coding Agents** execute the **15 modular tasks below** across 3 parallel waves plus a single stabilization gate (`T15`) between Wave 1 and Wave 2, exposing clean headless TypeScript engines + a single `useBreakerSync()` hook that plugs straight into your Claude Design screens with zero friction!
 > * **Git & Testing Protocol for Every Task:** Each agent **MUST**:
 >   1. Work on its dedicated branch (`feat/TXX-<slug>` — use `git worktree add ../breaker-TXX -b feat/TXX-<slug>` if running multiple agents on one machine), never committing directly to `main`.
 >   2. Write real automated tests in its owned `*.test.ts(x)` file covering happy paths, edge cases, and `docs/SPEC.md` acceptance criteria.
@@ -21,6 +21,9 @@ WAVE 1 (100% Parallel — Zero Cross-Dependencies, Read Only `contracts/`):
   ├── [T05] Dexie IndexedDB Store + Topology JSON Import / Reset
   ├── [T06] On-Premise Bun WebSocket + `bun:sqlite` Delta Relay (`server/relay.ts`)
   └── [T07] Offline Warsaw Simplified Vector Basemap (`public/warsaw.geojson`) + Projection
+
+GATE 1.5 (Sequential — Starts After ALL Wave 1 Branches Merge, Blocks Wave 2):
+  └── [T15] Post-Wave-1 Stabilization: Fix Every Open Issue in `NOTES.md`
 
 WAVE 2 (Parallel Integration — Combines Wave 1 Modules Behind Clean Hooks):
   ├── [T08] Multi-Transport Sync Manager (`WebSocket` + `BroadcastChannel` + Offline Sim)
@@ -113,8 +116,33 @@ WAVE 3 (Parallel Screen Wiring & Demo Hardening — Plugs Into Claude Design UI)
 
 ---
 
+### `T15` — Post-Wave-1 Stabilization Gate (Fix Every Open Issue in `NOTES.md`)
+* **Wave:** Gate 1.5 *(depends on `T01`–`T07` ALL merged into `main`; blocks `T08`–`T10`)* | **Branch:** `feat/T15-stabilization` | **Owner:** Agent 1 (Lead) — coordinator-approved `contracts/` edits
+* **Files Owned:** `NOTES.md`, `contracts/api.ts` *(comments only)*, `contracts/wireCodec.ts`, `scripts/spike.ts`, `tsconfig.json`, `server/tsconfig.json`, `tsconfig.scripts.json`, `vite.config.ts` + `package.json` + `bun.lock` *(HTTPS only)*, `server/relay.ts` *(`wss://` TLS option only — ownership handed over from completed `T06`)*, `AGENTS.md`, `TECH_STACK.md`, `docs/SPEC.md`, `docs/ARCHITECTURE.md`, `docs/TASKS.md`, `src/__tests__/stabilization.test.ts`
+* **Pre-Flight (before any edit):**
+  1. Confirm every Wave 1 branch is merged and `main` passes `bun test` + `bun run typecheck` (incl. `noUncheckedIndexedAccess`, `NOTES.md` §3.2). Delete merged branches and remove stale worktrees (`NOTES.md` §5).
+  2. Re-read `NOTES.md` against the merged code — drop items Wave 1 already fixed (e.g. `T02` may already fail `CRITICAL` + `0m` at `T+0`) and add any new issues found.
+  3. Get coordinator answers for the 3 open decisions below; record them in `NOTES.md`.
+* **Open Decisions (ask, don't guess):**
+  * `NOTES.md` §1.1 — map radio code `G` to `DOWN` in `wireCodec.ts` **(recommended)** vs. make `T02` treat `0m` buffer as immediate failure.
+  * `NOTES.md` §3.6 — repoint `docs/DESIGN.md` references to `src/index.css` + `git show 053a0ed^:docs/DESIGN.md` **(recommended; the file was removed deliberately)** vs. restore it.
+  * `NOTES.md` §2.7 — keep `EDGE_OVERRIDE` out of scope (document as such, **recommended**: not on the demo path) vs. define a `payloadMeta` bit packing.
+* **Task — fix directly (on this branch):**
+  * **Demo risks:** §1.1 radio `G` status per decision; §1.5 HTTPS for `bun run dev` / `bun run preview` (`@vitejs/plugin-basic-ssl` or local `mkcert` certs, no network fetch) + optional `tls` in `Bun.serve` so the relay speaks `wss://`.
+  * **Contract docs (§2.1–§2.6):** rewrite the `contracts/api.ts` comments for dispatch `payloadMeta` packing, `CONFLICT_RESOLVE` chain semantics, which event types form the causal DAG, `activeRequests` lifetime, and `downstreamRiskDeltaMinutes` (= buffer delta). **No type/shape changes.** Align `scripts/spike.ts` `reconcileEvents` with SPEC §1.3 independent bounds (or comment why it differs).
+  * **Tooling (§3.1, §3.3, §3.4):** add `server/tsconfig.json` (`"types": ["bun"]`) and `tsconfig.scripts.json` (covers `scripts/` + `contracts/`), reference both from root `tsconfig.json` so `bun run typecheck` checks `src/`, `server/`, `scripts/`, `contracts/`. Document the test typing convention + `.tsx` `GlobalRegistrator` pattern + "separate worktrees for concurrent `bun test`" in `AGENTS.md`.
+  * **Docs drift (§3.6, §4.1–§4.4):** fix `TECH_STACK.md` repo tree + Vite version, `docs/ARCHITECTURE.md` file map & Dexie table names, reconcile the reset budget (`SPEC.md` AC-12 vs `T05`/`DEMO.md`), and the `docs/DESIGN.md` references per decision.
+* **Task — hand off into downstream specs (edit this file, sections `T10`–`T14`):** items that need Wave 2/3 code get explicit bullets + "Done When" assertions in their owning task so nothing is lost:
+  * `T10`: §1.2 radio-ingest `parentHash` policy, §1.3 `dispatchedAssetIds` → `hypotheticalPlacements`, §1.4 pass `DEFAULT_EMERGENCY_ASSETS` to `reconcileEventLog`, §4.5 single `ingestEvents(events)` funnel.
+  * `T12`: §1.2 ConflictDrawer collapses identical competing leaves into one card.
+  * `T12`/`T13` + `src/App.tsx` owner: §3.5 swap `HqPlaceholder`/`FieldPlaceholder` for real pages and update `shell.test.tsx`.
+  * `T14`: radio-path demo-flow assertion (§1.1), dispatch-calms-cascade assertion (§1.3), phone-over-HTTPS offline `F5` check (§1.5).
+* **Done When:** `bun test src/__tests__/stabilization.test.ts` asserts `decodeVoiceRadioCode('BRK1-N002-G000-90D5')` matches the chosen §1.1 status, and that `bun run typecheck` covers `server/` + `scripts/` + `contracts/` (root `tsconfig.json` references); full `bun test` + `bun run typecheck` + `bun run build` pass; `bun run preview` serves over `https://`; every `NOTES.md` item is marked **FIXED** (with commit hash) or **HANDED OFF → `TXX`**, with zero items left open.
+
+---
+
 ### `T08` — Multi-Transport Sync Engine (`WebSocket` + `BroadcastChannel` + Offline Toggle)
-* **Wave:** 2 *(depends on `T04`, `T05`, `T06`)* | **Branch:** `feat/T08-sync-transport` | **Owner:** Agent 2 (Sync/CRDT)
+* **Wave:** 2 *(depends on `T04`, `T05`, `T06`, `T15`)* | **Branch:** `feat/T08-sync-transport` | **Owner:** Agent 2 (Sync/CRDT)
 * **Files Owned:** `src/sync/transport.ts`, `src/sync/__tests__/transport.test.ts`
 * **Task:** Build `SyncTransportManager`:
   * Connects to `ws://<host>:8787` with automatic exponential reconnect AND bridges same-laptop tabs via `BroadcastChannel('breaker-28b-bus')`.
@@ -125,7 +153,7 @@ WAVE 3 (Parallel Screen Wiring & Demo Hardening — Plugs Into Claude Design UI)
 ---
 
 ### `T09` — Air-Gap QR Generator/Scanner & 19-Char VHF Radio Modal Logic
-* **Wave:** 2 *(depends on `T05`)* | **Branch:** `feat/T09-airgap-qr-radio` | **Owner:** Agent 2 (Sync/CRDT)
+* **Wave:** 2 *(depends on `T05`, `T15`)* | **Branch:** `feat/T09-airgap-qr-radio` | **Owner:** Agent 2 (Sync/CRDT)
 * **Files Owned:** `src/sync/qr.ts`, `src/sync/__tests__/qr.test.ts`
 * **Inputs:** `encodeBatchToBytes`, `decodeBatchFromBytes`, `encodeVoiceRadioCode`, `decodeVoiceRadioCode` from `contracts/wireCodec.ts`.
 * **Task:**
@@ -137,7 +165,7 @@ WAVE 3 (Parallel Screen Wiring & Demo Hardening — Plugs Into Claude Design UI)
 ---
 
 ### `T10` — Unified Headless `useBreakerSync()` & `useUiStore()` Hooks (Claude Design Seam!)
-* **Wave:** 2 *(depends on `T02`, `T03`, `T04`, `T08`, `T09`)* | **Branch:** `feat/T10-headless-hooks` | **Owner:** Agent 2 + Agent 3
+* **Wave:** 2 *(depends on `T02`, `T03`, `T04`, `T08`, `T09`, `T15`)* | **Branch:** `feat/T10-headless-hooks` | **Owner:** Agent 2 + Agent 3
 * **Files Owned:** `src/sync/useBreakerSync.ts` (Agent 2), `src/store/useUiStore.ts` (Agent 3), `src/sync/__tests__/hooks.test.ts` (Agent 2)
 * **Task:** Expose a clean, strongly-typed React hook API so Claude Design UI components require **zero** inline business logic:
   * `useBreakerSync()` returns: `{ instance, events, reconciledStates, simulationResult, optimalPlan, conflicts, outboxEvents, telemetry, actions: { reportNodeStatus, requestResource, dispatchPlan, resolveConflict, ingestQrPayload, ingestRadioCode, setSimulatedOffline, trigger2gBlip, resetDemo, importTopologyJson } }`.
