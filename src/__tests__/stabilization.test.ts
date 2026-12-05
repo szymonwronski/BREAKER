@@ -177,3 +177,45 @@ describe('NOTES 3.1 / 3.3: typecheck covers every project', () => {
     expect(readRepoFile('AGENTS.md')).not.toMatch(/`tsc --noEmit` (BEFORE|passes)/)
   })
 })
+
+describe('N1: docs/DEMO.md narration matches computed values', () => {
+  const demo = readRepoFile('docs/DEMO.md')
+  const { before, plan, after } = dispatchFlow(DEMO_EVENT_2B_PUMP_DEAD_CONFLICT)
+  const baseline = simulateCascade(INSTANCE, {
+    horizonMinutes: 240,
+    evaluatedAtMinute: 0,
+    reconciledStates: reconcileEventLog(INSTANCE.nodes, [DEMO_EVENT_1_GPZ_DOWN], ASSETS),
+  })
+  const failsAt = (sim: typeof baseline, id: string) => sim.nodeForecasts[id]!.failsAtMinute
+
+  test('Act I urgency countdowns', () => {
+    expect(demo).toContain(`\`T+${failsAt(baseline, 'pompownia-praga')}m\` — **Pompownia Strefowa Praga**`)
+    expect(demo).toContain(`\`T+${failsAt(baseline, 'schron-osir-targowek')}m\` — **Hala Ewakuacyjna OSiR Targówek**`)
+    expect(demo).toContain(`\`T+${failsAt(baseline, 'szpital-praski-dializy')}m\` — **Szpital Praski`)
+    expect(demo).toContain(`\`T+${baseline.commsBlackoutHorizonMinute}m\` — **Węzeł LTE Praga-Centralna**`)
+    expect(demo).toContain(`\`T+${failsAt(baseline, 'szpital-kopernika')}m\` even hits \`Szpital Dziecięcy Kopernika\``)
+  })
+
+  test('Act II pessimistic hospital jump (plan-vs-reality drift badge)', () => {
+    const planMinutes = failsAt(baseline, 'szpital-praski-dializy')!
+    const realMinutes = failsAt(before, 'szpital-praski-dializy')!
+    expect(demo).toContain(`REALIA Z TERENU: T+${realMinutes}m (ODCHYLENIE -${planMinutes - realMinutes}m)`)
+    expect(demo).toContain(`~~PLAN PDF: 240m / ${planMinutes}m~~`)
+  })
+
+  test('Act III HUD headline, margins and delayed dependents', () => {
+    const hud = /PREVENTABLE CASCADE CUT: ([\d.]+)% · SAVED: ([\d,]+) OSÓB · (\d+) SZPITALE/.exec(demo)
+    expect(hud).not.toBeNull()
+    expect(Number(hud![1])).toBe(plan.cascadeReductionPercent)
+    expect(Number(hud![2]!.replaceAll(',', ''))).toBe(plan.peopleSaved)
+    expect(Number(hud![3])).toBe(plan.criticalFacilitiesSaved)
+
+    const margin = (target: string) => plan.placements.find((p) => p.targetNodeId === target)!.arrivalMarginMinutes
+    expect(demo).toContain(`= \`+${margin('pompownia-praga')}m\` safety margin`)
+    expect(demo).toContain(`= \`+${margin('lte-praga-centralna')}m\` margin`)
+
+    for (const id of ['przychodnia-jagiellonska', 'schron-sp50-praga']) {
+      expect(demo).toContain(`\`T+${failsAt(before, id)}m → T+${failsAt(after, id)}m\``)
+    }
+  })
+})

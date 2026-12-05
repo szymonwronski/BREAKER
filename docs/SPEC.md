@@ -46,7 +46,7 @@
 * **`AC-09` Closed-Loop Crew Dispatch:** Clicking `ZADYSPOJ` emits `DISPATCH_INTERVENTION` deltas, collapses red cascade paths to cyan/emerald on `/hq`, and displays an actionable `MISJA AKTYWNA` card on `/field`.
 * **`AC-10` Multi-Transport Sync Parity:** Ingesting identical 28-byte frames via (a) Bun WebSocket relay, (b) `BroadcastChannel`, (c) static QR code, or (d) 19-char `BRK1-...` VHF radio code yields bit-identical reconciled state (idempotent set union by `eventId`).
 * **`AC-11` Gloved-Hand OLED `/field` UX:** `/field` uses `#000000` background, minimum `56px` touch targets, zero free-text inputs for reporting, and 2 taps from node selection to queued 28-byte packet.
-* **`AC-12` Deterministic Demo Reset & Topology Import:** Clicking `Reset Demo` clears `IndexedDB` events in `<100 ms`; clicking `Import GIS/JSON` validates and loads a custom `AdministrativeInstance` JSON offline.
+* **`AC-12` Deterministic Demo Reset & Topology Import:** Clicking `Reset Demo` clears `IndexedDB` events in `<50 ms`; clicking `Import GIS/JSON` validates and loads a custom `AdministrativeInstance` JSON offline.
 
 ---
 
