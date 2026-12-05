@@ -71,13 +71,22 @@ export interface BreakerEvent {
    * creating this event (`0` if genesis). When two events on the same node share
    * the same `parentHash` (or neither is an ancestor of the other), they are
    * deterministically flagged as a PARALLEL CONFLICT.
+   *
+   * Causal DAG membership (`src/sync/crdt.ts`): only STATUS_REPORT, RESOURCE_REQUEST and
+   * CONFLICT_RESOLVE form the conflict DAG. DISPATCH_INTERVENTION and EDGE_OVERRIDE are
+   * side channels — their `parentHash` never closes a leaf (a dispatch must not hide a dispute).
    */
   readonly parentHash: number;
   /**
    * Secondary uint32 metadata:
-   * - DISPATCH_INTERVENTION: numeric asset ID + ETA minutes
-   * - EDGE_OVERRIDE: upstream `nodeNumericId` being linked/severed
-   * - CONFLICT_RESOLVE: `crc32` of the losing/superseded branch
+   * - DISPATCH_INTERVENTION: `(numericAssetId << 16) | etaMinutes`
+   *   (use `encodeDispatchMeta` / `decodeDispatchMeta` from `src/sync/crdt.ts`).
+   * - EDGE_OVERRIDE: upstream `nodeNumericId` being linked/severed. OUT OF SCOPE for the
+   *   demo build: resource/gate/action do not fit the 28-byte frame, so the reconciler
+   *   ignores these events and no `EdgeOverridePatch` is derived from the wire.
+   * - CONFLICT_RESOLVE: `crc32` of ONE losing leaf. `parentHash` is the chosen leaf, and
+   *   status/buffer/request are copied from it. A dispute with N leaves is closed by a chain
+   *   of N−1 resolves, each pointing at the previous one (`createConflictResolveEvent`).
    */
   readonly payloadMeta: number;
   /** CRC-32 integrity checksum over bytes 0..21. */
@@ -89,13 +98,21 @@ export interface DisputedNodeState {
   readonly nodeNumericId: number;
   /** Concurrent unmerged leaf events from partitioned offline crews. */
   readonly competingEvents: readonly BreakerEvent[];
-  /** Safety-First (worst-case) status used automatically for cascade alarms. */
+  /**
+   * Safety-First (worst-case) status used automatically for cascade alarms.
+   * SPEC §1.3: bounds are taken INDEPENDENTLY across leaves — max severity and min buffer
+   * (e.g. DOWN/30 vs BACKUP/10 -> DOWN/10), not "the single worst event".
+   */
   readonly pessimisticStatus: OperationalStatus;
   readonly pessimisticBufferMinutes: number;
-  /** Best-case interpretation shown for comparison in Conflict Inspector. */
+  /** Best-case interpretation (min severity, max buffer) shown in the Conflict Inspector. */
   readonly optimisticStatus: OperationalStatus;
   readonly optimisticBufferMinutes: number;
-  /** Difference in downstream hospital/critical survival minutes (optimistic - pessimistic). */
+  /**
+   * `optimisticBufferMinutes - pessimisticBufferMinutes` at the disputed node itself
+   * (the CRDT stays pure and never runs the cascade engine). For the exact downstream
+   * effect use `NodeCascadeForecast.optimisticFailsAtMinute - failsAtMinute`.
+   */
   readonly downstreamRiskDeltaMinutes: number;
 }
 
@@ -106,12 +123,18 @@ export interface ReconciledNodeState {
   readonly effectiveStatus: OperationalStatus;
   /** Override for remaining buffer minutes if reported by field or boosted by intervention. */
   readonly overriddenBufferMinutes: number | null;
+  /**
+   * Requests carried by the node's current causal leaves only: a newer report without a
+   * request clears it; a CONFLICT_RESOLVE keeps the winner's request, attributed to the
+   * original crew (`requestedByActorId` / `eventId` of the field report, not HQ).
+   */
   readonly activeRequests: readonly {
     readonly resource: RequestedResource;
     readonly requestedByActorId: number;
     readonly eventId: string;
     readonly hlcWallTimeMs: number;
   }[];
+  /** From DISPATCH_INTERVENTION side-channel events; resolved via the optional `assets` list. */
   readonly dispatchedAssetIds: readonly string[];
   readonly latestHeadHash: number;
   readonly dispute: DisputedNodeState | null;

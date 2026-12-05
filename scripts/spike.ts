@@ -81,6 +81,7 @@ function reconcileEvents(
       };
     } else {
       // Parallel unmerged leaves -> Safety-First Pessimistic Merge!
+      // SPEC §1.3 (same as src/sync/crdt.ts): severity and buffer bounds are independent.
       const byWorst = [...leaves].sort(
         (a, b) =>
           STATUS_SEVERITY[b.status] - STATUS_SEVERITY[a.status] ||
@@ -88,12 +89,14 @@ function reconcileEvents(
       );
       const worst = byWorst[0]!;
       const best = byWorst[byWorst.length - 1]!;
+      const pessimisticBuffer = Math.min(...leaves.map((l) => l.bufferMinutes));
+      const optimisticBuffer = Math.max(...leaves.map((l) => l.bufferMinutes));
       const targetNode = byNum.get(node.numericId)!;
       out[node.id] = {
         nodeId: targetNode.id,
         nodeNumericId: node.numericId,
         effectiveStatus: worst.status,
-        overriddenBufferMinutes: worst.bufferMinutes,
+        overriddenBufferMinutes: pessimisticBuffer,
         activeRequests: leaves
           .filter((l) => l.requestedResource !== 'NONE')
           .map((l) => ({
@@ -109,10 +112,10 @@ function reconcileEvents(
           nodeNumericId: node.numericId,
           competingEvents: leaves,
           pessimisticStatus: worst.status,
-          pessimisticBufferMinutes: worst.bufferMinutes,
+          pessimisticBufferMinutes: pessimisticBuffer,
           optimisticStatus: best.status,
-          optimisticBufferMinutes: best.bufferMinutes,
-          downstreamRiskDeltaMinutes: best.bufferMinutes - worst.bufferMinutes,
+          optimisticBufferMinutes: optimisticBuffer,
+          downstreamRiskDeltaMinutes: optimisticBuffer - pessimisticBuffer,
         },
       };
     }
