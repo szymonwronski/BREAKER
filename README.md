@@ -33,6 +33,7 @@ Every municipality and county in Poland has a static PDF *Plan Zarządzania Kryz
 * [`docs/SPIKE.md`](./docs/SPIKE.md) — Benchmarked Go/No-Go technical spike results (`scripts/spike.ts`)
 * [`docs/SPEC.md`](./docs/SPEC.md) — Formulas, acceptance criteria (`AC-01`..`AC-12`), and screen states
 * [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) — Security boundary, vertical slices, and strict 1-owner-per-file map
+* [`docs/FRONTEND_GUIDE.md`](./docs/FRONTEND_GUIDE.md) — Complete UI wiring guide (hooks, button-to-action map, SVG patterns & gotchas)
 * [`docs/TASKS.md`](./docs/TASKS.md) — Concurrent AI-agent tasks across 3 waves + `T15` stabilization gate
 * [`docs/QA_DEFENSE.md`](./docs/QA_DEFENSE.md) — Playbook for the 3-minute finalist jury Q&A
 * [`contracts/`](./contracts/index.ts) — Strict, zero-dependency TypeScript schemas, 28-byte binary codec, and 22-node Warsaw dataset
