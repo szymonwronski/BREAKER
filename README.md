@@ -33,9 +33,9 @@
 
 ## Why BREAKER
 
-- **Binders do not tick:** Statutory crisis plans (*Siatka Bezpieczeństwa*) separate power, water, and telecoms into static tables. NIK audits and the 2024 Kłodzko/Nysa floods proved paper matrices go blind when faults compound and cold batteries die early.
-- **Hospitals fail silently:** `Szpital Praski` has its own diesel generator (~12–48 h of fuel, typically ~24 h + fuel deliveries per § 30 MZ; it outlasts the whole 4 h simulation window), so power boards mark it safe. Its dialysis station still stops at `T+65m`: reverse osmosis needs continuous water pressure, and once `Pompownia Praga` exhausts its 18 min UPS, the small sterile post-RO buffer lasts 47 min.
-- **Schematics never touch the cloud:** Utility feeder and pipe graphs are classified. BREAKER runs on-premise inside municipal and county crisis centers (`MCZK` / `PCZK`), syncing only opaque 28-byte deltas.
+- **Binders do not tick:** Statutory crisis plans (*Siatka Bezpieczeństwa*) separate power, water, and telecoms into static tables. NIK audit `P/23/087` (0/10 municipalities prepared for a "water blackout") and the Sept 15, 2024 Nysa/Kłodzko flood (which cut power, water, and comms at Nysa County Hospital, forcing boat evacuations) proved paper matrices go blind under compound faults.
+- **Hospitals fail silently:** `Szpital Praski` runs on diesel power for ~24 h (12-48 h + fuel deliveries per § 30 MZ, outlasting the 4 h window) and holds a 12 h domestic water reserve (§ 29 MZ), so siloed boards mark it safe. Its 15-chair dialysis station still halts at `T+65m`: reverse osmosis (120-190 L/session) needs continuous mains pressure, and once `Pompownia Praga` exhausts its 18 min UPS, the small sterile post-RO buffer lasts 47 min.
+- **Schematics never touch the cloud:** Utility feeder and pipe graphs are classified. BREAKER runs on-premise across Poland's 380 crisis centers (`314 PCZK` + `66 MCZK`), syncing only opaque 28-byte deltas.
 
 ---
 
@@ -52,7 +52,7 @@
 ## Product Walkthrough
 
 ### 1. First Domino & Hidden Cross-Silo Failure (`?step=2`)
-`GPZ Praga-Północ` trips at `T+0`. Within milliseconds, BREAKER exposes the downstream chain: `Pompownia Praga` (`T+18m`), `Hala OSiR Targówek` (`T+55m`), `Szpital Praski` dialysis water loss (`T+65m`, dual ring), `Węzeł LTE Praga` (`T+82m`), and cross-river `Szpital Kopernika` (`T+113m`).
+`GPZ Praga-Północ` trips at `T+0`. Within milliseconds, BREAKER exposes the downstream chain: `Pompownia Praga` (`T+18m`), `Hala OSiR Targówek` (`T+55m`), `Szpital Praski` dialysis RO pressure loss (`T+65m`, dual ring), `Węzeł LTE Praga` (`T+82m`, aged 48 V DC packs losing 30-50% capacity in December frost vs. 2-4 h catalog spec), and cross-river `Szpital Kopernika` (`T+113m`).
 
 <img src="docs/screenshots/step-2-cascade.png" alt="Active cross-silo cascade on Warsaw HQ map" width="100%" />
 
@@ -135,7 +135,7 @@ flowchart LR
 ```
 
 - **28-Byte Wire Contract:** Fixed `DataView` frame carrying event type, numeric facility ID, status, multi-need bitmask or dispatch ETA, remaining minutes, 48-bit HLC, causal `parentHash`, and IEEE CRC-32.
-- **Benchmarked & Fuzz-Tested:** `0.10-0.35 ms` solver on 22 nodes (`1.87-5.68 ms` on 132 nodes, `35-47x` lossless pruning speedup), `0` outbound requests on offline `F5` (33 precached assets), and 481 passing tests including a 1,500-DAG differential fuzz test.
+- **Benchmarked & Fuzz-Tested:** `0.10-0.35 ms` solver on 22 nodes (`1.87-5.68 ms` on 132 nodes, `35-47x` lossless pruning speedup), `0` outbound requests on offline `F5` (33 precached assets), and 482 passing tests including a 1,500-DAG differential fuzz test.
 - **Real vs. Seeded:** Cascade engine, cut-set solver, CRDT, 28 B codec, offline PWA, and Bun relay are 100% real. Warsaw (22 nodes) and Kłodzko (8 nodes) pair real OSM/UKE coordinates with importable zonal dependency graphs.
 
 ---
@@ -155,7 +155,7 @@ flowchart LR
 
 ```bash
 bun install                      # Install dependencies (Bun only)
-bun test && bun run typecheck    # Run 481 tests & strict tsc -b
+bun test && bun run typecheck    # Run 482 tests & strict tsc -b
 bun run dev                      # Start local HTTPS dev server (/hq, /field)
 bun run relay                    # Optional on-premise WebSocket relay (:8787)
 bun run build && bun run preview # Production offline PWA over LAN HTTPS (:4173)
