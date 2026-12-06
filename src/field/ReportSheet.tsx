@@ -37,7 +37,10 @@ export function ReportSheet({ node, onBack, onOpenOutbox }: ReportSheetProps) {
 
   const effectiveStatus: OperationalStatus = reconciled?.effectiveStatus ?? node.defaultStatus
   const overriddenBuffer = reconciled?.overriddenBufferMinutes ?? null
-  const activeResource: RequestedResource = reconciled?.activeRequests[0]?.resource ?? 'NONE'
+  // A facility can need several things at once (generator AND water AND a crew): one frame carries them all.
+  const activeResources: readonly RequestedResource[] = RESOURCE_OPTIONS.map((opt) => opt.resource).filter((r) =>
+    reconciled?.activeRequests.some((req) => req.resource === r),
+  )
 
   const display = describeFacilityStatus({ node, reconciled, forecast, inOutbox })
   const shapeKind = shapeKindFor(node.silhouette)
@@ -47,42 +50,29 @@ export function ReportSheet({ node, onBack, onOpenOutbox }: ReportSheetProps) {
   const isBackup = effectiveStatus === 'BACKUP' || effectiveStatus === 'CRITICAL'
   const isUp = effectiveStatus === 'UP'
 
-  const handleStatus = async (status: OperationalStatus, bufferMinutes: number) => {
-    const requestedResource: RequestedResource = status === 'UP' ? 'NONE' : activeResource
+  const report = async (status: OperationalStatus, bufferMinutes: number, requestedResources: readonly RequestedResource[]) => {
     await actions.reportNodeStatus({
       nodeId: node.id,
       status,
       bufferMinutes,
-      requestedResource,
+      requestedResources,
       actorId: activeCrewId,
       coalesceOutboxDraft: true,
     })
     setLastSavedBytes(PACKET_BYTE_LENGTH)
   }
 
-  const handleResourceToggle = async (resource: Exclude<RequestedResource, 'NONE'>) => {
-    if (activeResource === resource) {
-      await actions.reportNodeStatus({
-        nodeId: node.id,
-        status: effectiveStatus,
-        bufferMinutes: overriddenBuffer ?? 0,
-        requestedResource: 'NONE',
-        actorId: activeCrewId,
-        coalesceOutboxDraft: true,
-      })
-      setLastSavedBytes(PACKET_BYTE_LENGTH)
-      return
-    }
+  // "Sprawny" closes every request; any other status keeps what the facility still needs.
+  const handleStatus = (status: OperationalStatus, bufferMinutes: number) =>
+    report(status, bufferMinutes, status === 'UP' ? [] : activeResources)
 
-    await actions.requestResource({
-      nodeId: node.id,
-      resource,
-      status: isUp ? 'CRITICAL' : effectiveStatus,
-      bufferMinutes: isDown ? 0 : (overriddenBuffer ?? 0),
-      actorId: activeCrewId,
-      coalesceOutboxDraft: true,
-    })
-    setLastSavedBytes(PACKET_BYTE_LENGTH)
+  // A request never invents a status: a healthy facility asking for fuel stays UP (CRITICAL / 0m would
+  // tell HQ it failed at T+0). The tiles toggle independently.
+  const handleResourceToggle = (resource: Exclude<RequestedResource, 'NONE'>) => {
+    const next = activeResources.includes(resource)
+      ? activeResources.filter((r) => r !== resource)
+      : [...activeResources, resource]
+    return report(effectiveStatus, isDown || isUp ? 0 : (overriddenBuffer ?? 0), next)
   }
 
   const showSaved = lastSavedBytes !== null || inOutbox
@@ -240,10 +230,19 @@ export function ReportSheet({ node, onBack, onOpenOutbox }: ReportSheetProps) {
       </div>
 
       <div className="flex flex-col gap-2">
-        <span className="brk-tag text-[12px] leading-4 text-text-3">Zapotrzebowanie</span>
-        <div className="grid grid-cols-2 gap-2">
+        <span className="flex items-baseline justify-between gap-2">
+          <span id={`needs-${node.id}`} className="brk-tag text-[12px] leading-4 text-text-3">
+            Zapotrzebowanie
+          </span>
+          {activeResources.length > 0 && (
+            <span data-component="NeedsCount" className="brk-mono text-[11px] leading-4 text-text-2">
+              {activeResources.length} / {RESOURCE_OPTIONS.length}
+            </span>
+          )}
+        </span>
+        <div role="group" aria-labelledby={`needs-${node.id}`} className="grid grid-cols-2 gap-2">
           {RESOURCE_OPTIONS.map((opt) => {
-            const selected = activeResource === opt.resource
+            const selected = activeResources.includes(opt.resource)
             return (
               <button
                 key={opt.resource}

@@ -462,6 +462,147 @@ describe('ChaosToolbar presets and hotkeys (stage-chaos-and-import)', () => {
   })
 })
 
+describe('Polish: several needs, stable zone switch, light-dismiss popovers', () => {
+  const tile = (container: HTMLElement, label: string) =>
+    [...container.querySelectorAll('[data-component="ResourceTile"]')].find((el) => el.textContent?.includes(label))!
+
+  test('a healthy facility can need generator + water + crew at once: tiles toggle independently, 1 × 28 B, status stays UP', async () => {
+    const { decodeRequestSet } = await import('../../../contracts/index.ts')
+    const { container, store } = renderField({
+      path: '/field/node/pompownia-praga?step=0',
+      step: 0,
+      simulatedOffline: true,
+    })
+
+    for (const label of ['Agregat', 'Cysterna', 'Ekipa']) {
+      await rtl.act(async () => {
+        rtl.fireEvent.click(tile(container, label))
+      })
+    }
+
+    // All three tiles stay selected; the draft coalesces into one frame carrying the whole set.
+    expect(tile(container, 'Agregat').getAttribute('data-state')).toBe('selected')
+    expect(tile(container, 'Cysterna').getAttribute('data-state')).toBe('selected')
+    expect(tile(container, 'Ekipa').getAttribute('data-state')).toBe('selected')
+    expect(tile(container, 'Paliwo').getAttribute('data-state')).not.toBe('selected')
+    expect(container.querySelector('[data-component="NeedsCount"]')?.textContent).toBe('3 / 4')
+    expect(store.getSnapshot().outboxEventIds).toHaveLength(1)
+
+    const last = store.getSnapshot().events.at(-1)!
+    // A request never invents a failure: the pump is still reported UP, not CRITICAL / 0m.
+    expect(last.status).toBe('UP')
+    expect(decodeRequestSet(last)).toEqual(['MOBILE_GENERATOR', 'WATER_TANKER', 'REPAIR_CREW'])
+
+    // Untoggling one need keeps the other two.
+    await rtl.act(async () => {
+      rtl.fireEvent.click(tile(container, 'Cysterna'))
+    })
+    expect(decodeRequestSet(store.getSnapshot().events.at(-1)!)).toEqual(['MOBILE_GENERATOR', 'REPAIR_CREW'])
+    expect(tile(container, 'Agregat').getAttribute('data-state')).toBe('selected')
+    expect(tile(container, 'Cysterna').getAttribute('data-state')).not.toBe('selected')
+    expect(store.getSnapshot().outboxEventIds).toHaveLength(1)
+  })
+
+  test('changing the status keeps the needs; "Sprawny" closes all of them', async () => {
+    const { decodeRequestSet } = await import('../../../contracts/index.ts')
+    const { container, store } = renderField({
+      path: '/field/node/pompownia-praga?step=0',
+      step: 0,
+      simulatedOffline: true,
+    })
+    const option = (label: string) =>
+      [...container.querySelectorAll('[data-component="StatusOption"]')].find((el) => el.textContent?.includes(label))!
+
+    await rtl.act(async () => {
+      rtl.fireEvent.click(option('Awaria'))
+    })
+    for (const label of ['Agregat', 'Paliwo']) {
+      await rtl.act(async () => {
+        rtl.fireEvent.click(tile(container, label))
+      })
+    }
+    let last = store.getSnapshot().events.at(-1)!
+    expect(last.status).toBe('DOWN')
+    expect(last.bufferMinutes).toBe(0)
+    expect(decodeRequestSet(last)).toEqual(['MOBILE_GENERATOR', 'DIESEL_FUEL'])
+
+    await rtl.act(async () => {
+      rtl.fireEvent.click(container.querySelector('[data-component="BackupStatusButton"]')!)
+    })
+    last = store.getSnapshot().events.at(-1)!
+    expect(last.status).toBe('BACKUP')
+    expect(decodeRequestSet(last)).toEqual(['MOBILE_GENERATOR', 'DIESEL_FUEL'])
+
+    await rtl.act(async () => {
+      rtl.fireEvent.click(option('Sprawny'))
+    })
+    last = store.getSnapshot().events.at(-1)!
+    expect(last.status).toBe('UP')
+    expect(decodeRequestSet(last)).toEqual([])
+    expect(container.querySelector('[data-component="NeedsCount"]')).toBeNull()
+    expect(store.getSnapshot().outboxEventIds).toHaveLength(1)
+  })
+
+  test('every zone reserves the tallest zone list, so switching zones never changes the page height', () => {
+    const { container } = renderField({ step: 0 })
+    const heights: string[] = []
+    for (const zoneTab of container.querySelectorAll('[data-component="ZoneTab"]')) {
+      rtl.fireEvent.click(zoneTab)
+      const list = container.querySelector<HTMLElement>('[data-component="FacilityList"]')!
+      heights.push(list.style.minHeight)
+    }
+    // 8 rows × 64 px (Praga-Północ / Śródmieście) also reserved for Targówek's 6.
+    expect(heights).toEqual(['32rem', '32rem', '32rem'])
+  })
+
+  test('CrewSwitcher menu closes on Escape, on an outside press and on focus moving away; not on an inside press', () => {
+    const { container } = renderField({ step: 0 })
+    const switcher = container.querySelector('[data-component="CrewSwitcher"]')!
+
+    rtl.fireEvent.click(switcher)
+    expect(switcher.getAttribute('data-state')).toBe('open')
+    rtl.fireEvent.pointerDown(container.querySelector('[data-component="CrewSwitcherMenu"]')!)
+    expect(switcher.getAttribute('data-state')).toBe('open')
+    rtl.fireEvent.keyDown(window, { key: 'Escape' })
+    expect(switcher.getAttribute('data-state')).toBe('closed')
+
+    rtl.fireEvent.click(switcher)
+    rtl.fireEvent.pointerDown(container.querySelector('[data-component="ZoneTab"]')!)
+    expect(switcher.getAttribute('data-state')).toBe('closed')
+
+    rtl.fireEvent.click(switcher)
+    rtl.fireEvent.focusIn(container.querySelector('[data-component="HqRouteLink"]')!)
+    expect(switcher.getAttribute('data-state')).toBe('closed')
+  })
+
+  test('ChaosToolbar closes on an outside press or Escape and stays open for presses inside it', () => {
+    const impl = createMemoryBreakerSync({
+      role: 'FIELD',
+      initial: { events: [], outboxEventIds: [], simulatedOffline: true, lastSyncedByteCount: 0, lastTransportUsed: null },
+    })
+    const { container } = rtl.render(
+      <BreakerSyncProvider implementation={impl}>
+        <button type="button" data-testid="outside">
+          outside
+        </button>
+        <ChaosToolbar defaultOpen />
+      </BreakerSyncProvider>,
+    )
+    const bar = () => container.querySelector('[data-component="ChaosBar"]')
+
+    expect(bar()).toBeTruthy()
+    rtl.fireEvent.pointerDown(container.querySelector('[data-component="ChaosTriggerOffline"]')!)
+    expect(bar()).toBeTruthy()
+    rtl.fireEvent.pointerDown(rtl.within(container).getByTestId('outside'))
+    expect(bar()).toBeNull()
+
+    rtl.fireEvent.keyDown(window, { key: 'C', shiftKey: true })
+    expect(bar()).toBeTruthy()
+    rtl.fireEvent.keyDown(window, { key: 'Escape' })
+    expect(bar()).toBeNull()
+  })
+})
+
 describe('Field module architectural guards', () => {
   test('src/field components have zero engine/crdt/db imports, zero network URLs, zero raw hex, zero emoji', () => {
     const files = readdirSync(FIELD_DIR).filter((f) => /\.(ts|tsx)$/.test(f))

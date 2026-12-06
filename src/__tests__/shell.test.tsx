@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { GlobalRegistrator } from '@happy-dom/global-registrator'
@@ -18,6 +18,8 @@ const { appRoutes } = await import('../App.tsx')
 const { BreakerSyncProvider } = await import('../sync/BreakerSyncProvider.tsx')
 const { createMemoryBreakerSync } = await import('../sync/memoryBreakerSync.ts')
 const { roleForPath } = await import('../sync/createBreakerSync.ts')
+const { AlertFavicon } = await import('../AlertFavicon.tsx')
+const { DEMO_EVENT_1_GPZ_DOWN } = await import('../../contracts/index.ts')
 
 beforeAll(() => {
   if (!GlobalRegistrator.isRegistered) {
@@ -119,6 +121,34 @@ describe('offline guards', () => {
   })
 })
 
+describe('tab icon', () => {
+  test('turns to the alert variant while a cascade is forecast and back after the reset', async () => {
+    document.head.insertAdjacentHTML('beforeend', '<link rel="icon" href="/icons/favicon.svg" id="brk-favicon">')
+    const link = document.getElementById('brk-favicon')!
+    try {
+      const sync = createMemoryBreakerSync({ role: 'HQ' })
+      rtl.render(
+        <BreakerSyncProvider implementation={sync}>
+          <AlertFavicon />
+        </BreakerSyncProvider>,
+      )
+      expect(link.getAttribute('href')).toBe('/icons/favicon.svg')
+
+      await rtl.act(async () => {
+        await sync.store.actions.ingestEvents([DEMO_EVENT_1_GPZ_DOWN], 'LOCAL_ORIGIN')
+      })
+      expect(link.getAttribute('href')).toBe('/icons/favicon-alert.svg')
+
+      await rtl.act(async () => {
+        await sync.store.actions.resetDemo()
+      })
+      expect(link.getAttribute('href')).toBe('/icons/favicon.svg')
+    } finally {
+      link.remove()
+    }
+  })
+})
+
 describe('PWA production build', () => {
   test(
     'generates sw.js precaching .geojson assets with SPA navigate fallback',
@@ -126,14 +156,11 @@ describe('PWA production build', () => {
       const work = mkdtempSync(join(tmpdir(), 'breaker-t01-'))
       const publicDir = join(work, 'public')
       const outDir = join(work, 'dist')
-      // With a non-default publicDir, pwaAssets writes generated icons next to public/favicon.svg; undo that.
-      const repoPublic = join(ROOT, 'public')
-      const publicBefore = new Set(readdirSync(repoPublic))
       try {
         // public/warsaw.geojson is owned by T07; prove the glob with a fixture instead.
         mkdirSync(publicDir)
         writeFileSync(join(publicDir, 'fixture.geojson'), '{"type":"FeatureCollection","features":[]}')
-        writeFileSync(join(publicDir, 'favicon.svg'), read('public/favicon.svg'))
+        cpSync(join(ROOT, 'public/icons'), join(publicDir, 'icons'), { recursive: true })
 
         // A real production build in its own process: here bun test sets NODE_ENV=test (Vite would then keep
         // dev-only code) and happy-dom replaces the global URL, which the service worker minifier needs.
@@ -160,6 +187,28 @@ describe('PWA production build', () => {
         expect(sw).toContain('fixture.geojson')
         expect(sw).toContain('index.html')
         expect(sw).toContain('NavigationRoute')
+
+        // App icons: the hand-made set from design/assets/app-icons, linked, in the manifest and precached.
+        const html = readFileSync(join(outDir, 'index.html'), 'utf8')
+        expect(html).toContain('<link rel="icon" href="/icons/favicon.ico" sizes="48x48"')
+        expect(html).toContain('<link rel="icon" href="/icons/favicon.svg" type="image/svg+xml" id="brk-favicon"')
+        expect(html).toContain('<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"')
+        expect(html).toContain('<link rel="manifest" href="/manifest.webmanifest"')
+        const manifest = JSON.parse(readFileSync(join(outDir, 'manifest.webmanifest'), 'utf8')) as {
+          theme_color: string
+          icons: { src: string; purpose?: string }[]
+        }
+        expect(manifest.theme_color).toBe('#0b0b0a')
+        expect(manifest.icons.map((i) => `${i.src} ${i.purpose ?? ''}`.trim())).toEqual([
+          '/icons/icon-192.png any',
+          '/icons/icon-512.png any',
+          '/icons/icon-maskable-512.png maskable',
+          '/icons/favicon.svg',
+        ])
+        for (const icon of ['favicon.ico', 'favicon.svg', 'favicon-alert.svg', 'apple-touch-icon.png', 'icon-512.png']) {
+          expect(existsSync(join(outDir, 'icons', icon))).toBe(true)
+          expect(sw).toContain(`icons/${icon}`)
+        }
 
         // Offline fonts: bundled, precached, and nothing points at Google Fonts.
         const built = readdirSync(outDir, { recursive: true }).map(String)
@@ -189,9 +238,6 @@ describe('PWA production build', () => {
         expect(latinExt.sort()).toEqual(wanted.sort())
       } finally {
         rmSync(work, { recursive: true, force: true })
-        for (const f of readdirSync(repoPublic)) {
-          if (!publicBefore.has(f)) rmSync(join(repoPublic, f), { force: true })
-        }
       }
     },
     60_000,

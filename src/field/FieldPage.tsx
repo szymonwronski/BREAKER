@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { PACKET_BYTE_LENGTH, type InterventionPlacement, type ZoneId } from '../../contracts/index.ts'
 import { useUiStore, type CrewActorId } from '../store/useUiStore.ts'
 import { useBreakerSync } from '../sync/useBreakerSync.ts'
-import { Brackets, PixelIcon, Shape, StatusBadge, cx, facilityDisplayName, shapeKindFor } from '../ui/index.ts'
+import { Brackets, PixelIcon, Shape, StatusBadge, cx, facilityDisplayName, shapeKindFor, useDismiss } from '../ui/index.ts'
 import { ChaosToolbar } from './ChaosToolbar.tsx'
 import { MissionBanner, PinnedMissionStrip } from './MissionBanner.tsx'
 import { QrOutboxModal } from './QrOutboxModal.tsx'
@@ -77,6 +77,9 @@ export function FieldPage({
     return 'list'
   })
   const [crewMenuOpen, setCrewMenuOpen] = useState(initialCrewMenuOpen)
+  const crewButtonRef = useRef<HTMLButtonElement>(null)
+  const crewMenuRef = useRef<HTMLDivElement>(null)
+  useDismiss(crewMenuOpen, { inside: [crewButtonRef, crewMenuRef], onDismiss: () => setCrewMenuOpen(false) })
   const [confirmedMissions, setConfirmedMissions] = useState<readonly string[]>([])
   const [hookupBanner, setHookupBanner] = useState<string | null>(null)
 
@@ -106,6 +109,10 @@ export function FieldPage({
     }
     return counts
   }, [instance.nodes])
+
+  // Every zone's list reserves the tallest zone's height (64 px rows), so switching zones never changes
+  // the page height: no scroll jump and no scrollbar appearing / disappearing (index.css keeps the gutter).
+  const facilityListMinHeight = `${Math.max(0, ...Object.values(nodeCountByZone)) * 4}rem`
 
   const nodeById = useMemo(
     () => new Map(instance.nodes.map((node) => [node.id, node])),
@@ -212,6 +219,7 @@ export function FieldPage({
           className="flex h-16 flex-none items-center justify-between gap-2 border-b border-line px-3.5"
         >
           <button
+            ref={crewButtonRef}
             type="button"
             aria-haspopup="listbox"
             aria-expanded={crewMenuOpen}
@@ -378,7 +386,7 @@ export function FieldPage({
               <span className="brk-tag text-[12px] leading-4 text-text-3">
                 Obiekty // {ZONE_SHORT_LABEL[activeZone]} ({zoneNodes.length})
               </span>
-              <div data-component="FacilityList" data-state="filtered">
+              <div data-component="FacilityList" data-state="filtered" style={{ minHeight: facilityListMinHeight }}>
                 {zoneNodes.map(({ node, display }) => {
                   const shapeKind = shapeKindFor(node.silhouette)
                   return (
@@ -457,6 +465,7 @@ export function FieldPage({
               className="absolute inset-x-0 top-16 bottom-0 z-20 bg-(--brk-scrim)"
             />
             <Brackets
+              ref={crewMenuRef}
               tone="text"
               component="CrewSwitcherMenu"
               state="open"

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState } from 'react'
 import { createBrowserRouter, Navigate, RouterProvider, type RouteObject } from 'react-router-dom'
+import { AlertFavicon } from './AlertFavicon.tsx'
 import { FieldPage } from './field/FieldPage.tsx'
 import { HQPage } from './hq/HQPage.tsx'
 import { BrkSprites } from './ui/BrkSprites.tsx'
@@ -26,6 +27,7 @@ export default function App() {
   return (
     <>
       <BrkSprites />
+      <AlertFavicon />
       <RouterProvider router={router} />
     </>
   )

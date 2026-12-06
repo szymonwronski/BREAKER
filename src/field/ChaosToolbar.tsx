@@ -6,13 +6,18 @@ import {
 } from '../../contracts/index.ts'
 import { useUiStore } from '../store/useUiStore.ts'
 import { useBreakerSync } from '../sync/useBreakerSync.ts'
-import { Kbd, PixelIcon, cx } from '../ui/index.ts'
+import { Kbd, PixelIcon, cx, useDismiss } from '../ui/index.ts'
 
 export interface ChaosToolbarProps {
   /** Initial visibility (toggled at runtime with Shift+C or the Scenariusze demo button). */
   readonly defaultOpen?: boolean
   readonly className?: string
 }
+
+/** `id` of the bar; openers elsewhere (`[ SCENARIUSZE DEMO ]`) point at it with `aria-controls`. */
+export const CHAOS_BAR_ID = 'brk-chaos-bar'
+
+const isChaosOpener = (target: Element) => target.closest(`[aria-controls="${CHAOS_BAR_ID}"]`) !== null
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
@@ -33,6 +38,10 @@ export function ChaosToolbar({ defaultOpen = false, className }: ChaosToolbarPro
 
   const [blipFeedback, setBlipFeedback] = useState<string | null>(null)
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const barRef = useRef<HTMLDivElement>(null)
+
+  // Closes on a press or focus anywhere else, and on Escape (keyboard 1–4 keep working while it is open).
+  useDismiss(open, { inside: [barRef], isInside: isChaosOpener, onDismiss: () => setOpen(false) })
 
   useEffect(() => {
     if (defaultOpen) setOpen(true)
@@ -133,6 +142,8 @@ export function ChaosToolbar({ defaultOpen = false, className }: ChaosToolbarPro
 
   return (
     <div
+      ref={barRef}
+      id={CHAOS_BAR_ID}
       role="toolbar"
       aria-label="Sterowanie demem (Shift+C)"
       data-component="ChaosBar"

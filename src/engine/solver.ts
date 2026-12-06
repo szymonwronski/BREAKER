@@ -5,23 +5,8 @@
  * fleet, decide which asset goes to which node so that the criticality-weighted cascade
  * damage inside the horizon is as small as possible.
  *
- * Fail-time model (docs/SPEC.md §1.1) — T02's cascade engine must use the same rules:
- *  - OR clause: supply is lost when the LAST input fails; AND clause: when the FIRST fails.
- *    The clause fails at that minute + effective buffer (`overriddenBufferMinutes ??
- *    localBufferMinutes`). A node fails at its earliest clause.
- *  - `DOWN` fails at 0. `BACKUP` / `CRITICAL` with a reported buffer b fails by b at the latest.
- *  - Unknown input ids never fail. A clause without (known AND-)inputs never fails.
- *
- * Placement model (asset providing resource R, ETA e, +a minutes) on node N:
- *  - Acts only if N has a clause for R. N's status cap (DOWN / reported buffer) is attributed
- *    to the earliest asset placed on N.
- *  - On time (the item would fail at t >= e): it now fails at t + a.
- *  - Late (t < e, e.g. N is already DOWN): N is out during [t, e), then restored until
- *    min(e + a, its other clauses). If another clause kills N before e, N stays down.
- *  - A dependent with buffer b bridges that outage gap g = e − t iff g <= b. Its buffer is not
- *    refilled (pessimistic), so the input then counts as failing at (after − g). An unbridged
- *    gap counts as a permanent failure at t.
- *  - A node is lost iff its final failure minute <= horizon, so a restored target is saved.
+ * The fail-time and placement model lives in `failModel.ts`, shared with the cascade engine, so the
+ * plan and the map always forecast the same minutes.
  *
  * Placements only ever delay failures, so each candidate combination re-evaluates just the
  * baseline-threatened subgraph (lossless; acyclic graphs only).
@@ -33,13 +18,23 @@ import type {
   InfrastructureNode,
   InterventionPlacement,
   InterventionPlan,
-  ReconciledNodeState,
   ResourceKind,
 } from '../../contracts/index.ts'
+import {
+  INF,
+  compileModel,
+  copyProfiles,
+  createProfiles,
+  evaluateModel,
+  finalFail,
+  isUsableTiming,
+  resetProfiles,
+  runPasses,
+  type CompiledNode,
+  type Placement,
+  type StateMap,
+} from './failModel.ts'
 
-type StateMap = Readonly<Record<string, ReconciledNodeState>>
-
-const INF = Number.POSITIVE_INFINITY
 const DAMAGE_EPSILON = 1e-6
 
 /** Above this many assignments the exhaustive search falls back to greedy so the UI never janks. */
@@ -71,275 +66,8 @@ export function canAssetServeNode(
 }
 
 /* ============================================================================
- * Compiled topology
+ * Objective
  * ========================================================================== */
-
-interface Clause {
-  readonly resource: ResourceKind
-  readonly isOr: boolean
-  readonly inputs: readonly number[]
-  readonly buffer: number
-}
-
-interface Dependent {
-  readonly index: number
-  readonly buffer: number
-}
-
-interface CompiledNode {
-  readonly node: InfrastructureNode
-  /** Clauses that can fail (inert ones dropped). */
-  readonly clauses: readonly Clause[]
-  /** Every resource the node declares a dependency on (decides whether a placement acts). */
-  readonly resources: ReadonlySet<ResourceKind>
-  /** 0 when DOWN, the reported buffer when BACKUP/CRITICAL, otherwise Infinity. */
-  readonly statusCap: number
-  readonly dependents: readonly Dependent[]
-  readonly weight: number
-  readonly people: number
-}
-
-interface Model {
-  readonly nodes: readonly CompiledNode[]
-  readonly indexById: ReadonlyMap<string, number>
-  /** Topological order (inputs first); cycle members appended in node order. */
-  readonly order: readonly number[]
-  readonly cyclic: boolean
-}
-
-interface Placement {
-  readonly resource: ResourceKind
-  readonly eta: number
-  readonly added: number
-}
-
-/** Per node: first outage minute, restoration minute (Infinity = permanent), failure after restoration. */
-interface Profiles {
-  readonly outStart: Float64Array
-  readonly restoreAt: Float64Array
-  readonly after: Float64Array
-}
-
-function nonNegative(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0
-}
-
-function optionalMinutes(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
-}
-
-function compileModel(instance: AdministrativeInstance, states: StateMap): Model {
-  const indexById = new Map<string, number>()
-  const nodes: InfrastructureNode[] = []
-  for (const node of instance.nodes) {
-    if (indexById.has(node.id)) continue // malformed duplicate id: first one wins
-    indexById.set(node.id, nodes.length)
-    nodes.push(node)
-  }
-
-  const dependents: Dependent[][] = nodes.map(() => [])
-  const successors: number[][] = nodes.map(() => [])
-  const indegree = new Array<number>(nodes.length).fill(0)
-
-  const compiled = nodes.map((node, index): CompiledNode => {
-    const state = states[node.id]
-    const override = optionalMinutes(state?.overriddenBufferMinutes)
-    const status = state?.effectiveStatus ?? node.defaultStatus
-    const statusCap =
-      status === 'DOWN'
-        ? 0
-        : (status === 'BACKUP' || status === 'CRITICAL') && override !== null
-          ? override
-          : INF
-
-    const clauses: Clause[] = []
-    const resources = new Set<ResourceKind>()
-    for (const dep of node.dependencies) {
-      resources.add(dep.resource)
-      const isOr = dep.gate === 'OR'
-      const buffer = override ?? nonNegative(dep.localBufferMinutes)
-      const inputs: number[] = []
-      let hasUnknownInput = false
-      for (const id of dep.inputNodeIds) {
-        const input = indexById.get(id)
-        if (input === undefined) hasUnknownInput = true
-        else inputs.push(input)
-      }
-      // An OR fed by a node we cannot see, or a clause with no known inputs, never fails.
-      if (inputs.length === 0 || (isOr && hasUnknownInput)) continue
-      clauses.push({ resource: dep.resource, isOr, inputs, buffer })
-      for (const input of inputs) {
-        dependents[input]!.push({ index, buffer })
-        successors[input]!.push(index)
-        indegree[index] = indegree[index]! + 1
-      }
-    }
-
-    return {
-      node,
-      clauses,
-      resources,
-      statusCap,
-      dependents: dependents[index]!,
-      weight: nonNegative(node.criticalityWeight) * 100,
-      people: nonNegative(node.peopleAffected),
-    }
-  })
-
-  const order: number[] = []
-  const queue: number[] = []
-  indegree.forEach((degree, index) => {
-    if (degree === 0) queue.push(index)
-  })
-  for (let head = 0; head < queue.length; head++) {
-    const index = queue[head]!
-    order.push(index)
-    for (const next of successors[index]!) {
-      const remaining = indegree[next]! - 1
-      indegree[next] = remaining
-      if (remaining === 0) queue.push(next)
-    }
-  }
-  const cyclic = order.length < nodes.length
-  if (cyclic) {
-    const placed = new Set(order)
-    for (let index = 0; index < nodes.length; index++) if (!placed.has(index)) order.push(index)
-  }
-
-  return { nodes: compiled, indexById, order, cyclic }
-}
-
-/* ============================================================================
- * Fail-time evaluation
- * ========================================================================== */
-
-function createProfiles(size: number): Profiles {
-  return {
-    outStart: new Float64Array(size).fill(INF),
-    restoreAt: new Float64Array(size).fill(INF),
-    after: new Float64Array(size).fill(INF),
-  }
-}
-
-function copyProfiles(from: Profiles, to: Profiles): void {
-  to.outStart.set(from.outStart)
-  to.restoreAt.set(from.restoreAt)
-  to.after.set(from.after)
-}
-
-function resetProfiles(profiles: Profiles): void {
-  profiles.outStart.fill(INF)
-  profiles.restoreAt.fill(INF)
-  profiles.after.fill(INF)
-}
-
-/** Accumulator for one node's failure items (reused to keep the search loop allocation-free). */
-const acc = { permanent: INF, gapStart: INF, gapEnd: -INF, post: INF }
-
-function addItem(minute: number, placement: Placement | undefined): void {
-  if (minute === INF) return
-  if (placement === undefined) {
-    if (minute < acc.permanent) acc.permanent = minute
-    return
-  }
-  if (minute >= placement.eta) {
-    const extended = minute + placement.added
-    if (extended < acc.permanent) acc.permanent = extended
-    return
-  }
-  // Late: out from `minute` until the asset arrives, then running on the asset.
-  if (minute < acc.gapStart) acc.gapStart = minute
-  if (placement.eta > acc.gapEnd) acc.gapEnd = placement.eta
-  const exhausted = placement.eta + placement.added
-  if (exhausted < acc.post) acc.post = exhausted
-}
-
-function placementFor(placed: readonly Placement[], resource: ResourceKind): Placement | undefined {
-  for (const placement of placed) if (placement.resource === resource) return placement
-  return undefined
-}
-
-function earliestPlacement(placed: readonly Placement[]): Placement | undefined {
-  let earliest: Placement | undefined
-  for (const placement of placed) if (earliest === undefined || placement.eta < earliest.eta) earliest = placement
-  return earliest
-}
-
-/** Recomputes node `index` from its inputs; returns whether its profile changed. */
-function evaluateNode(
-  model: Model,
-  index: number,
-  placed: readonly Placement[],
-  profiles: Profiles,
-): boolean {
-  const cn = model.nodes[index]!
-  const { outStart, restoreAt, after } = profiles
-  acc.permanent = INF
-  acc.gapStart = INF
-  acc.gapEnd = -INF
-  acc.post = INF
-
-  addItem(cn.statusCap, earliestPlacement(placed))
-  for (const clause of cn.clauses) {
-    let upstream = clause.isOr ? -INF : INF
-    for (const input of clause.inputs) {
-      const start = outStart[input]!
-      const restored = restoreAt[input]!
-      let effective = start
-      if (restored !== INF) {
-        const gap = restored - start
-        if (gap <= clause.buffer) effective = after[input]! - gap
-      }
-      upstream = clause.isOr ? Math.max(upstream, effective) : Math.min(upstream, effective)
-    }
-    if (upstream === INF) continue
-    addItem(upstream + clause.buffer, placementFor(placed, clause.resource))
-  }
-
-  let start: number
-  let restored = INF
-  let afterRestore = INF
-  if (acc.gapStart === INF) {
-    start = acc.permanent
-  } else {
-    const tail = Math.min(acc.permanent, acc.post)
-    if (tail <= acc.gapEnd) {
-      start = Math.min(acc.gapStart, acc.permanent)
-    } else {
-      start = acc.gapStart
-      restored = acc.gapEnd
-      afterRestore = tail
-    }
-  }
-
-  const changed = start !== outStart[index] || restored !== restoreAt[index] || afterRestore !== after[index]
-  outStart[index] = start
-  restoreAt[index] = restored
-  after[index] = afterRestore
-  return changed
-}
-
-function runPasses(
-  model: Model,
-  order: readonly number[],
-  placements: readonly (readonly Placement[])[],
-  profiles: Profiles,
-): void {
-  // Topological order makes one pass exact on a DAG; cycles iterate to a fixed point (bounded).
-  const maxPasses = model.cyclic ? order.length + 1 : 1
-  for (let pass = 0; pass < maxPasses; pass++) {
-    let changed = false
-    for (const index of order) {
-      if (evaluateNode(model, index, placements[index]!, profiles)) changed = true
-    }
-    if (!changed) break
-  }
-}
-
-function finalFail(profiles: Profiles, index: number, horizon: number): number {
-  const restored = profiles.restoreAt[index]!
-  return restored === INF || restored > horizon ? profiles.outStart[index]! : profiles.after[index]!
-}
 
 function nodeDamage(cn: CompiledNode, minute: number, horizon: number): number {
   const urgency = horizon > 0 ? 1 + (horizon - minute) / horizon : 2
@@ -350,10 +78,6 @@ function assertHorizon(horizonMinutes: number): void {
   if (!Number.isFinite(horizonMinutes) || horizonMinutes < 0) {
     throw new RangeError(`horizonMinutes must be a finite number >= 0, got ${horizonMinutes}`)
   }
-}
-
-function isUsableTiming(eta: number, added: number): boolean {
-  return Number.isFinite(eta) && eta >= 0 && Number.isFinite(added) && added > 0
 }
 
 /**
@@ -368,23 +92,7 @@ export function forecastFailMinutes(
   horizonMinutes = 240,
 ): Record<string, number | null> {
   assertHorizon(horizonMinutes)
-  const model = compileModel(instance, reconciledStates)
-  const byNode: Placement[][] = model.nodes.map(() => [])
-  for (const placement of placements) {
-    const index = model.indexById.get(placement.targetNodeId)
-    if (index === undefined) continue
-    if (!model.nodes[index]!.resources.has(placement.providesResource)) continue
-    if (!isUsableTiming(placement.etaMinutes, placement.addedBufferMinutes)) continue
-    byNode[index]!.push({
-      resource: placement.providesResource,
-      eta: placement.etaMinutes,
-      added: placement.addedBufferMinutes,
-    })
-  }
-  for (const list of byNode) list.sort((a, b) => a.eta - b.eta)
-
-  const profiles = createProfiles(model.nodes.length)
-  runPasses(model, model.order, byNode, profiles)
+  const { model, profiles } = evaluateModel(instance, reconciledStates, placements)
   const out: Record<string, number | null> = {}
   model.nodes.forEach((cn, index) => {
     const minute = finalFail(profiles, index, horizonMinutes)

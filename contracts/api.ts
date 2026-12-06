@@ -79,6 +79,9 @@ export interface BreakerEvent {
   readonly parentHash: number;
   /**
    * Secondary uint32 metadata:
+   * - STATUS_REPORT / RESOURCE_REQUEST: `0`, or — when the facility needs two or more resources —
+   *   the full request set as a bitmask (bit i = `REQUESTABLE_RESOURCES[i]`; `requestedResource`
+   *   holds the most urgent one). Use `encodeRequestSet` / `decodeRequestSet` (`wireCodec.ts`).
    * - DISPATCH_INTERVENTION: `(numericAssetId << 16) | etaMinutes`
    *   (use `encodeDispatchMeta` / `decodeDispatchMeta` from `src/sync/crdt.ts`).
    * - EDGE_OVERRIDE: upstream `nodeNumericId` being linked/severed. OUT OF SCOPE for the
@@ -101,7 +104,8 @@ export interface DisputedNodeState {
   /**
    * Safety-First (worst-case) status used automatically for cascade alarms.
    * SPEC §1.3: bounds are taken INDEPENDENTLY across leaves — max severity and min buffer
-   * (e.g. DOWN/30 vs BACKUP/10 -> DOWN/10), not "the single worst event".
+   * (e.g. DOWN/30 vs BACKUP/10 -> DOWN/10), not "the single worst event". Buffers are read only
+   * from leaves that report one: an `UP` leaf ("Sprawny", sent as `UP / 0m`) carries none.
    */
   readonly pessimisticStatus: OperationalStatus;
   readonly pessimisticBufferMinutes: number;
@@ -124,8 +128,8 @@ export interface ReconciledNodeState {
   /** Override for remaining buffer minutes if reported by field or boosted by intervention. */
   readonly overriddenBufferMinutes: number | null;
   /**
-   * Requests carried by the node's current causal leaves only: a newer report without a
-   * request clears it; a CONFLICT_RESOLVE keeps the winner's request, attributed to the
+   * Requests carried by the node's current causal leaves only (one entry per resource, so a
+   * facility can need several at once): a newer report without a request clears it; a CONFLICT_RESOLVE keeps the winner's request, attributed to the
    * original crew (`requestedByActorId` / `eventId` of the field report, not HQ).
    */
   readonly activeRequests: readonly {

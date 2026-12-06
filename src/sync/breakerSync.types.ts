@@ -29,6 +29,11 @@ export interface ReportNodeStatusParams {
   readonly status: OperationalStatus
   readonly bufferMinutes: number
   readonly requestedResource?: RequestedResource
+  /**
+   * Everything the facility needs at once (wins over `requestedResource`); still one 28-byte frame.
+   * `[]` clears every request.
+   */
+  readonly requestedResources?: readonly RequestedResource[]
   /** Defaults to 900 on /hq and the active crew on /field. */
   readonly actorId?: number
   /** When true, supersedes uncommitted local outbox drafts for the same `(nodeNumericId, actorId)`. */

@@ -17,7 +17,9 @@
 
 import {
   STATUS_SEVERITY,
+  decodeRequestSet,
   encodeEventToBytes,
+  encodeRequestSet,
   type BreakerEvent,
   type DisputedNodeState,
   type EmergencyAsset,
@@ -154,9 +156,13 @@ function reconcileNode(
   const head = worstFirst[0]!;
   const best = worstFirst[worstFirst.length - 1]!;
 
-  // SPEC §1.3: severity and buffer bounds are taken independently across leaves.
+  // SPEC §1.3: severity and buffer bounds are taken independently across leaves. The pessimistic
+  // buffer comes only from leaves that report one: an UP leaf ("Sprawny" = UP / 0m) carries none, and
+  // reading its 0 would turn a concurrent BACKUP / 40m into BACKUP / 0m — a failure at T+0 nobody
+  // reported. (The optimistic max cannot be dragged down that way, and an UP bound ignores buffers.)
+  const buffered = leaves.filter((l) => l.status !== 'UP');
   const pessimisticStatus = head.status;
-  const pessimisticBufferMinutes = Math.min(...leaves.map((l) => l.bufferMinutes));
+  const pessimisticBufferMinutes = Math.min(...(buffered.length > 0 ? buffered : leaves).map((l) => l.bufferMinutes));
   const optimisticStatus = best.status; // worst-first order => last leaf has the lowest severity
   const optimisticBufferMinutes = Math.max(...leaves.map((l) => l.bufferMinutes));
 
@@ -180,17 +186,17 @@ function reconcileNode(
     nodeNumericId: node.numericId,
     effectiveStatus: pessimisticStatus,
     overriddenBufferMinutes: pessimisticBufferMinutes,
-    activeRequests: competingEvents
-      .filter((l) => l.requestedResource !== 'NONE')
-      .map((l) => {
-        const origin = resolveOrigin(l, byCrc);
-        return {
-          resource: l.requestedResource,
-          requestedByActorId: origin.hlc.actorId,
-          eventId: origin.eventId,
-          hlcWallTimeMs: origin.hlc.wallTimeMs,
-        };
-      }),
+    activeRequests: competingEvents.flatMap((l) => {
+      const origin = resolveOrigin(l, byCrc);
+      // A resolve copies only the winner's primary request; its full set lives on the field report.
+      const carrier = origin.eventType === 'CONFLICT_RESOLVE' ? l : origin;
+      return decodeRequestSet(carrier).map((resource) => ({
+        resource,
+        requestedByActorId: origin.hlc.actorId,
+        eventId: origin.eventId,
+        hlcWallTimeMs: origin.hlc.wallTimeMs,
+      }));
+    }),
     dispatchedAssetIds,
     latestHeadHash: head.crc32,
     dispute,
@@ -287,6 +293,11 @@ export interface FieldEventParams {
   readonly nodeNumericId: number;
   readonly status: OperationalStatus;
   readonly requestedResource?: RequestedResource;
+  /**
+   * Every resource the facility needs (wins over `requestedResource`). Packed with `encodeRequestSet`:
+   * the most urgent one in the status byte, the full set in `payloadMeta` when there are several.
+   */
+  readonly requestedResources?: readonly RequestedResource[];
   readonly bufferMinutes: number;
   /** Pass the node's `ReconciledNodeState.latestHeadHash` (0 for genesis). */
   readonly parentHash: number;
@@ -295,7 +306,11 @@ export interface FieldEventParams {
 }
 
 export function createFieldEvent(params: FieldEventParams): EncodedEvent {
-  const requestedResource = params.requestedResource ?? 'NONE';
+  const requestSet = params.requestedResources ? encodeRequestSet(params.requestedResources) : null;
+  if (requestSet && params.payloadMeta !== undefined && requestSet.payloadMeta !== 0) {
+    throw new RangeError('payloadMeta is taken by the request set; pass one or the other');
+  }
+  const requestedResource = requestSet?.requestedResource ?? params.requestedResource ?? 'NONE';
   assertUint16('nodeNumericId', params.nodeNumericId, 1);
   assertUint16('bufferMinutes', params.bufferMinutes);
   assertUint16('hlc.actorId', params.hlc.actorId, 1);
@@ -308,7 +323,7 @@ export function createFieldEvent(params: FieldEventParams): EncodedEvent {
     bufferMinutes: params.bufferMinutes,
     hlc: params.hlc,
     parentHash: params.parentHash >>> 0,
-    payloadMeta: (params.payloadMeta ?? 0) >>> 0,
+    payloadMeta: (requestSet?.payloadMeta || params.payloadMeta || 0) >>> 0,
   });
 }
 

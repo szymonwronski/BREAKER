@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useInRouterContext } from 'react-router-dom'
 import type { ZoneId } from '../../contracts/index.ts'
 import { useUiStore } from '../store/useUiStore.ts'
 import { useBreakerSync } from '../sync/useBreakerSync.ts'
-import { cx, PixelIcon, formatCountdown } from '../ui/index.ts'
+import { cx, PixelIcon, formatCountdown, useDismiss } from '../ui/index.ts'
 
 const TAG = 'font-mono text-[11px] xl:text-[12px] font-medium uppercase tracking-[0.04em]'
 const OUTLINE_BUTTON = cx(
@@ -40,26 +40,7 @@ function ZoneSwitcher() {
   const [open, setOpen] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
-    if (!open) return
-    const onPointerDown = (event: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setOpen(false)
-      }
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        setOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
-    }
-  }, [open])
+  useDismiss(open, { inside: [containerRef], onDismiss: () => setOpen(false) })
 
   const zoneName = instance.zones.find((z) => z.id === selectedZone)?.name ?? 'Wszystkie strefy'
 

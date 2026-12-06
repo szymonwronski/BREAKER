@@ -380,6 +380,21 @@ export function extraConnectedHoverEdges(
   return out
 }
 
+/**
+ * A node an asset brings back for the rest of the horizon is drawn as rescued (hq-3, hq-5) even
+ * while the asset is still on its way: the engine reports it DOWN until the ETA, the map shows the
+ * rescue in progress, and its tag carries the ETA.
+ */
+function drawnAsRescueInProgress(result: CascadeSimulationResult): CascadeSimulationResult {
+  let patched: Record<string, NodeCascadeForecast> | null = null
+  for (const [id, f] of Object.entries(result.nodeForecasts)) {
+    if (!f.rescuedByIntervention || f.failsAtMinute !== null || f.statusAtScrubber !== 'DOWN') continue
+    patched ??= { ...result.nodeForecasts }
+    patched[id] = { ...f, statusAtScrubber: 'BACKUP' }
+  }
+  return patched ? { ...result, nodeForecasts: patched } : result
+}
+
 export function buildMapModel(input: MapModelInput): MapModel {
   const { instance, reconciledStates, simulationResult, catalogBaselineResult, optimalPlan, dispatchedPlacements } = input
   const layout = input.layout ?? layoutFor(instance.nodes)
@@ -387,7 +402,7 @@ export function buildMapModel(input: MapModelInput): MapModel {
   const selectedZone = input.selectedZone ?? 'ALL'
   const previewActive = input.isHoveringIntervention || Boolean(input.isPlanOpen)
   const planShown = previewActive && optimalPlan.placements.length > 0
-  const shown = previewActive ? input.previewResult : simulationResult
+  const shown = drawnAsRescueInProgress(previewActive ? input.previewResult : simulationResult)
   const horizon = shown.horizonMinutes || HORIZON_FALLBACK
   const targetPlacements = new Map<string, InterventionPlacement>()
   for (const p of dispatchedPlacements) targetPlacements.set(p.targetNodeId, p)

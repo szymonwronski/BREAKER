@@ -360,6 +360,56 @@ describe('top bar actions', () => {
     one('ZoneSwitcherMenu')
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(all('ZoneSwitcherMenu')).toEqual([])
+
+    // Re-open and close by pressing anywhere else (touch or mouse) or by moving focus away
+    fireEvent.click(zone())
+    fireEvent.pointerDown(one('Rail'))
+    expect(all('ZoneSwitcherMenu')).toEqual([])
+    fireEvent.click(zone())
+    fireEvent.focusIn(one('PlayButton'))
+    expect(all('ZoneSwitcherMenu')).toEqual([])
+  })
+
+  test('the demo scenarios bar closes on a press or focus elsewhere and on Escape, but not on its own buttons', () => {
+    renderStep(null)
+    const toggle = one('DemoScenariosToggle')
+    const open = () => {
+      fireEvent.pointerDown(toggle)
+      fireEvent.click(toggle)
+      return one('ChaosBar')
+    }
+
+    // Pressing the toggle itself toggles instead of closing and reopening.
+    const bar = open()
+    expect(bar.id).toBe(toggle.getAttribute('aria-controls')!)
+    fireEvent.pointerDown(toggle)
+    fireEvent.click(toggle)
+    expect(all('ChaosBar')).toEqual([])
+
+    // Its own controls keep it open.
+    fireEvent.pointerDown(one('ChaosTriggerOffline', open()))
+    one('ChaosBar')
+
+    // Anywhere else closes it: the map, the rail, focus moving to another control, Escape.
+    fireEvent.pointerDown(one('Rail'))
+    expect(all('ChaosBar')).toEqual([])
+    open()
+    fireEvent.focusIn(one('PlayButton'))
+    expect(all('ChaosBar')).toEqual([])
+    open()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(all('ChaosBar')).toEqual([])
+    expect(useUiStore.getState().isChaosOpen).toBe(false)
+  })
+
+  test('Escape closes the scenarios bar first and leaves the intervention plan open', () => {
+    renderStep(2)
+    act(() => useUiStore.getState().setIsPlanOpen(true))
+    fireEvent.click(one('DemoScenariosToggle'))
+    one('ChaosBar')
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(all('ChaosBar')).toEqual([])
+    expect(useUiStore.getState().isPlanOpen).toBe(true)
   })
 
   test('top bar exposes Terminal brygady route link and footer exposes Scenariusze demo toggle', () => {

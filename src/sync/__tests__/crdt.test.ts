@@ -7,9 +7,13 @@ import {
   DEMO_SCENARIO_EVENTS,
   PACKET_BYTE_LENGTH,
   WARSAW_MCZK_INSTANCE,
+  REQUESTABLE_RESOURCES,
   decodeBatchFromBytes,
   decodeEventFromBytes,
+  decodeRequestSet,
   encodeBatchToBytes,
+  encodeEventToBytes,
+  encodeRequestSet,
   type BreakerEvent,
   type HybridLogicalClock,
   type ReconciledNodeState,
@@ -462,5 +466,132 @@ describe('Hybrid Logical Clock', () => {
       actorId: 1,
     })
     expect(observeHlc({ wallTimeMs: T0, logicalCounter: 12, actorId: 1 }, remote, T0, 1).logicalCounter).toBe(13)
+  })
+})
+
+describe('a facility can need several resources at once (request sets)', () => {
+  const needs = (resources: BreakerEvent['requestedResource'][], parent = 0, actor = 102, minute = 5) =>
+    createFieldEvent({
+      nodeNumericId: 4,
+      status: 'BACKUP',
+      bufferMinutes: 30,
+      requestedResources: resources,
+      parentHash: parent,
+      hlc: { wallTimeMs: T0 + minute * 60_000, logicalCounter: 0, actorId: actor },
+    })
+
+  test('generator + tanker + crew travel in one 28-byte frame and all become active requests', () => {
+    const { event, bytes } = needs(['REPAIR_CREW', 'MOBILE_GENERATOR', 'WATER_TANKER'])
+    expect(bytes.byteLength).toBe(PACKET_BYTE_LENGTH)
+    expect(event.eventType).toBe('RESOURCE_REQUEST')
+    // The most urgent need sits in the status byte (what the radio code and old readers see).
+    expect(event.requestedResource).toBe('MOBILE_GENERATOR')
+    expect(decodeRequestSet(decodeEventFromBytes(bytes))).toEqual(['MOBILE_GENERATOR', 'WATER_TANKER', 'REPAIR_CREW'])
+
+    const state = reconcile([event])['szpital-praski-dializy']!
+    expect(state.activeRequests.map((r) => r.resource)).toEqual(['MOBILE_GENERATOR', 'WATER_TANKER', 'REPAIR_CREW'])
+    expect(new Set(state.activeRequests.map((r) => r.requestedByActorId))).toEqual(new Set([102]))
+  })
+
+  test('a single need stays byte-identical to a v1 frame (payloadMeta 0)', () => {
+    const viaSet = needs(['WATER_TANKER'])
+    const legacy = createFieldEvent({
+      nodeNumericId: 4,
+      status: 'BACKUP',
+      bufferMinutes: 30,
+      requestedResource: 'WATER_TANKER',
+      parentHash: 0,
+      hlc: viaSet.event.hlc,
+    })
+    expect(viaSet.event.payloadMeta).toBe(0)
+    expect([...viaSet.bytes]).toEqual([...legacy.bytes])
+    expect(encodeRequestSet([])).toEqual({ requestedResource: 'NONE', payloadMeta: 0 })
+    expect(encodeRequestSet(['NONE', 'DIESEL_FUEL', 'DIESEL_FUEL'])).toEqual({ requestedResource: 'DIESEL_FUEL', payloadMeta: 0 })
+  })
+
+  test('every subset of the 4 needs round-trips through the wire codec', () => {
+    for (let mask = 0; mask < 1 << REQUESTABLE_RESOURCES.length; mask++) {
+      const set = REQUESTABLE_RESOURCES.filter((_, i) => (mask & (1 << i)) !== 0)
+      const { bytes } = needs([...set].reverse())
+      expect(decodeRequestSet(decodeEventFromBytes(bytes))).toEqual(set)
+    }
+  })
+
+  test('payloadMeta is a request set only on status / request frames and only with known bits', () => {
+    const base = { requestedResource: 'DIESEL_FUEL' as const }
+    expect(decodeRequestSet({ ...base, eventType: 'DISPATCH_INTERVENTION', payloadMeta: 0b0101 })).toEqual(['DIESEL_FUEL'])
+    expect(decodeRequestSet({ ...base, eventType: 'CONFLICT_RESOLVE', payloadMeta: 0b1111 })).toEqual(['DIESEL_FUEL'])
+    expect(decodeRequestSet({ ...base, eventType: 'STATUS_REPORT', payloadMeta: 0xdead_0005 })).toEqual(['DIESEL_FUEL'])
+    expect(decodeRequestSet({ requestedResource: 'NONE', eventType: 'STATUS_REPORT', payloadMeta: 0 })).toEqual([])
+    expect(() =>
+      createFieldEvent({
+        nodeNumericId: 4,
+        status: 'DOWN',
+        bufferMinutes: 0,
+        requestedResources: ['MOBILE_GENERATOR', 'WATER_TANKER'],
+        payloadMeta: 7,
+        parentHash: 0,
+        hlc: HQ_HLC,
+      }),
+    ).toThrow(RangeError)
+  })
+
+  test('a newer report without needs clears them; resolving a dispute keeps the winner\'s full set', () => {
+    const first = needs(['MOBILE_GENERATOR', 'WATER_TANKER'])
+    const cleared = needs([], first.event.crc32, 102, 6)
+    expect(reconcile([first.event, cleared.event])['szpital-praski-dializy']!.activeRequests).toEqual([])
+
+    const patrol = createFieldEvent({
+      nodeNumericId: 4,
+      status: 'BACKUP',
+      bufferMinutes: 60,
+      parentHash: 0,
+      hlc: { wallTimeMs: T0 + 7 * 60_000, logicalCounter: 0, actorId: 103 },
+    })
+    const disputed = reconcile([first.event, patrol.event])['szpital-praski-dializy']!
+    expect(disputed.dispute!.competingEvents).toHaveLength(2)
+    const chain = createConflictResolveEvent({ dispute: disputed.dispute!, chosenEventId: first.event.eventId, hlc: HQ_HLC })
+    const resolved = expectOrderIndependent([first.event, patrol.event, ...chain.map((c) => c.event)])['szpital-praski-dializy']!
+    expect(resolved.dispute).toBeNull()
+    expect(resolved.activeRequests).toEqual([
+      { resource: 'MOBILE_GENERATOR', requestedByActorId: 102, eventId: first.event.eventId, hlcWallTimeMs: first.event.hlc.wallTimeMs },
+      { resource: 'WATER_TANKER', requestedByActorId: 102, eventId: first.event.eventId, hlcWallTimeMs: first.event.hlc.wallTimeMs },
+    ])
+  })
+})
+
+describe('Safety-First buffer bound ignores UP leaves (they carry no buffer)', () => {
+  test('BACKUP 40m vs a concurrent "Sprawny" (UP 0m) stays BACKUP 40m, not a T+0 failure', () => {
+    const backup = report({ status: 'BACKUP', buffer: 40, actor: 103, minute: 9 })
+    const healthy = report({ status: 'UP', buffer: 0, actor: 102, minute: 10 })
+    const state = expectOrderIndependent([backup, healthy])['pompownia-praga']!
+    expect(state.dispute).toMatchObject({
+      pessimisticStatus: 'BACKUP',
+      pessimisticBufferMinutes: 40,
+      optimisticStatus: 'UP',
+      optimisticBufferMinutes: 40,
+    })
+    expect(state.overriddenBufferMinutes).toBe(40)
+  })
+
+  test('only UP leaves: the buffer bound still comes from them (the engine ignores it for UP)', () => {
+    const a = report({ status: 'UP', buffer: 0, actor: 101, minute: 1 })
+    const b = report({ status: 'UP', buffer: 360, actor: 102, minute: 2 })
+    expect(reconcile([a, b])['pompownia-praga']).toMatchObject({ effectiveStatus: 'UP', overriddenBufferMinutes: 0 })
+  })
+
+  test('a malformed foreign frame with payloadMeta bits still reconciles (no request set read)', () => {
+    const foreign = encodeEventToBytes({
+      protocolVersion: 1,
+      eventType: 'STATUS_REPORT',
+      nodeNumericId: 2,
+      status: 'DOWN',
+      requestedResource: 'NONE',
+      bufferMinutes: 0,
+      hlc: HQ_HLC,
+      parentHash: 0,
+      payloadMeta: 0xffff_ffff,
+    }).event
+    expect(reconcile([foreign])['pompownia-praga']!.activeRequests).toEqual([])
   })
 })

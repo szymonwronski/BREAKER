@@ -1,8 +1,10 @@
-import type { HTMLAttributes } from 'react'
+import type { HTMLAttributes, Ref } from 'react'
 import { BRACKET_TONE, type BracketTone } from './brackets.ts'
 import { cx } from './cx.ts'
 
 export interface BracketsProps extends HTMLAttributes<HTMLDivElement> {
+  /** React 19 passes `ref` as a prop; it lands on the frame's `<div>`. */
+  ref?: Ref<HTMLDivElement>
   tone?: BracketTone
   component?: string
   state?: string

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { BreakerEvent } from '../../contracts/index.ts'
+import { decodeRequestSet, type BreakerEvent } from '../../contracts/index.ts'
 import { getActorProfile } from '../field/fieldMeta.ts'
 import { useBreakerSync } from '../sync/useBreakerSync.ts'
 import { useUiStore } from '../store/useUiStore.ts'
@@ -14,11 +14,11 @@ interface Branch {
   readonly latestWallTimeMs: number
 }
 
-/** One branch per distinct `(status, buffer, request)`. */
+/** One branch per distinct `(status, buffer, request set)`. */
 function collapseLeaves(events: readonly BreakerEvent[]): Branch[] {
   const byKey = new Map<string, Branch>()
   for (const event of events) {
-    const key = `${event.status}|${event.bufferMinutes}|${event.requestedResource}`
+    const key = `${event.status}|${event.bufferMinutes}|${decodeRequestSet(event).join('+')}`
     const seen = byKey.get(key)
     byKey.set(key, {
       key,
@@ -32,7 +32,7 @@ function collapseLeaves(events: readonly BreakerEvent[]): Branch[] {
 
 function ConflictBranchCard({ branch, selected, active, onSelect }: { branch: Branch; selected: boolean; active: boolean; onSelect: () => void }) {
   const { event } = branch
-  const request = REQUEST_LABEL[event.requestedResource]
+  const requests = decodeRequestSet(event).map((r) => REQUEST_LABEL[r])
   const avatars = branch.actorIds
     .map((id) => getActorProfile(id))
     .filter((p): p is NonNullable<typeof p> => p !== null)
@@ -83,9 +83,11 @@ function ConflictBranchCard({ branch, selected, active, onSelect }: { branch: Br
           {branch.actorIds.map((id) => `Brygada #${id}`).join(' + ')}
           {!active && ' · gałąź równoległa'}
         </Tag>
-        {(request !== null || selected) && (
+        {(requests.length > 0 || selected) && (
           <span className="mt-0.5 flex flex-wrap gap-2">
-            {request !== null && <Tag tone="text" outline className="brk-mono normal-case tracking-normal">[ REQ: {request} ]</Tag>}
+            {requests.map((request) => (
+              <Tag key={request} tone="text" outline className="brk-mono normal-case tracking-normal">[ REQ: {request} ]</Tag>
+            ))}
             {selected && <span className="brk-tag bg-text px-2 py-0.5 text-[11px] leading-4 font-medium text-canvas">Aktywny w prognozie</span>}
           </span>
         )}

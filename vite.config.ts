@@ -21,19 +21,30 @@ export default defineConfig({
       registerType: 'autoUpdate',
       injectRegister: 'auto',
 
-      pwaAssets: {
-        disabled: false,
-        config: true,
-      },
-
+      // Hand-made icons in public/icons (from design/assets/app-icons); index.html links the favicons.
+      // Fields follow design/assets/app-icons/manifest.webmanifest.
       manifest: {
-        name: 'BREAKER',
+        name: 'BREAKER · MCZK Warszawa',
         short_name: 'BREAKER',
-        description: 'Offline-first urban cascading-failure predictor',
-        theme_color: '#05070A',
-        background_color: '#05070A',
-        display: 'standalone',
+        description: 'Offline prognoza 4 h efektu domina i plan przerwania kaskady dla centrów zarządzania kryzysowego.',
+        lang: 'pl',
+        dir: 'ltr',
         start_url: '/hq',
+        scope: '/',
+        display: 'standalone',
+        orientation: 'any',
+        background_color: '#0b0b0a',
+        theme_color: '#0b0b0a',
+        icons: [
+          { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+          { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+          { src: '/icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: '/icons/favicon.svg', sizes: 'any', type: 'image/svg+xml' },
+        ],
+        shortcuts: [
+          { name: 'Sztab /hq', url: '/hq', icons: [{ src: '/icons/icon-192.png', sizes: '192x192' }] },
+          { name: 'Teren /field', url: '/field', icons: [{ src: '/icons/icon-192.png', sizes: '192x192' }] },
+        ],
       },
 
       workbox: {

@@ -9,6 +9,7 @@ import {
   WARSAW_MCZK_INSTANCE,
   encodeBatchToBytes,
   encodeEventToBytes,
+  encodeRequestSet,
   type BreakerEvent,
   type OperationalStatus,
   type RequestedResource,
@@ -505,6 +506,23 @@ describe('radio code entry leniency', () => {
 })
 
 describe('radioCodeForEvent / pickRadioCodeEvent', () => {
+  test('a multi-need frame warns that radio carries only the most urgent need (QR carries all)', () => {
+    const multi = encodeEventToBytes({
+      protocolVersion: 1,
+      eventType: 'RESOURCE_REQUEST',
+      nodeNumericId: 4,
+      status: 'DOWN',
+      ...encodeRequestSet(['WATER_TANKER', 'MOBILE_GENERATOR', 'REPAIR_CREW']),
+      bufferMinutes: 0,
+      hlc: { wallTimeMs: Date.parse('2026-12-05T17:10:00Z'), logicalCounter: 0, actorId: 102 },
+      parentHash: 0,
+    }).event
+    const code = radioCodeForEvent(multi)
+    if (!code.ok) throw new Error(code.error)
+    expect(code.code.charAt(10)).toBe('G')
+    expect(code.warnings).toEqual(['Kod radiowy przekaże tylko 1 z 3 potrzeb (najpilniejszą) — pełna lista w kodzie QR.'])
+  })
+
   test('every mode letter round-trips', () => {
     const cases: [OperationalStatus, RequestedResource, string][] = [
       ['UP', 'NONE', 'U'],

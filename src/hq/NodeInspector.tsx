@@ -1,7 +1,15 @@
 import type { ReactNode } from 'react'
-import type { DependencyRule, EdgeProvenance, InfrastructureNode, NodeCascadeForecast, ResourceKind } from '../../contracts/index.ts'
+import type {
+  DependencyRule,
+  EdgeProvenance,
+  InfrastructureNode,
+  NodeCascadeForecast,
+  ReconciledNodeState,
+  ResourceKind,
+} from '../../contracts/index.ts'
 import { useUiStore } from '../store/useUiStore.ts'
 import { useBreakerSync } from '../sync/useBreakerSync.ts'
+import { REQUEST_LABEL } from './overlayCopy.ts'
 import {
   Card,
   cx,
@@ -292,6 +300,31 @@ function InspectorGlyph({ node, forecast }: { node: InfrastructureNode; forecast
   return <Shape kind={kind} state={threatShapeState(forecast)} size={22} />
 }
 
+/** Everything field crews asked for at this facility, one tag per resource with the crews that asked. */
+function ActiveRequests({ requests }: { requests: ReconciledNodeState['activeRequests'] }) {
+  const crewsByLabel = new Map<string, number[]>()
+  for (const request of requests) {
+    const label = REQUEST_LABEL[request.resource]
+    if (label === null) continue
+    const crews = crewsByLabel.get(label) ?? []
+    if (!crews.includes(request.requestedByActorId)) crews.push(request.requestedByActorId)
+    crewsByLabel.set(label, crews)
+  }
+  if (crewsByLabel.size === 0) return null
+  return (
+    <div data-component="ActiveRequests" data-state={`${crewsByLabel.size}`} className="flex flex-col gap-2">
+      <span className={cx(UPPER, 'text-[12px] leading-[17px] text-text')}>Zapotrzebowanie</span>
+      <span className="flex flex-wrap gap-2">
+        {[...crewsByLabel].map(([label, crews]) => (
+          <span key={label} className="border border-text px-2 py-0.5 font-mono text-[12px] leading-4">
+            [ REQ: {label} · {crews.map((id) => `#${id}`).join(' + ')} ]
+          </span>
+        ))}
+      </span>
+    </div>
+  )
+}
+
 /** Selected node: its dependency gates, inputs and local buffers. */
 export function NodeInspector({ nodeId }: { nodeId: string }) {
   const { instance, simulationResult, reconciledStates, actions } = useBreakerSync()
@@ -347,6 +380,7 @@ export function NodeInspector({ nodeId }: { nodeId: string }) {
           <PixelIcon name="close" size={10} />
         </button>
       </div>
+      {reconciled && <ActiveRequests requests={reconciled.activeRequests} />}
       {node.dependencies.map((rule) => <DependencyGate key={rule.ruleId} node={node} rule={rule} />)}
       {provenance.length > 0 && (
         <span className="font-mono text-[11px] leading-3.5 text-text-3">[ ŹRÓDŁO: {provenance.join(' · ')} ]</span>
