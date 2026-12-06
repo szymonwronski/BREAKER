@@ -174,6 +174,16 @@ export function QrOutboxModal({ onClose }: QrOutboxModalProps) {
             </span>
           ))}
         </div>
+
+        {radioResult?.ok && radioResult.warnings.length > 0 && (
+          <ul data-component="RadioCodeWarnings" className="m-0 flex list-none flex-col gap-1 p-0">
+            {radioResult.warnings.map((warning) => (
+              <li key={warning} className="brk-mono text-[11px] leading-4 text-text-2">
+                {warning}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       {count > 0 && (

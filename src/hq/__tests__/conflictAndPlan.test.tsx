@@ -9,6 +9,7 @@ const { createBreakerSync } = await import('../../sync/createBreakerSync.ts')
 const { useUiStore } = await import('../../store/useUiStore.ts')
 const { ConflictDrawer } = await import('../ConflictDrawer.tsx')
 const { InterventionPlan } = await import('../InterventionPlan.tsx')
+const { NodeInspector } = await import('../NodeInspector.tsx')
 const { useBreakerSync } = await import('../../sync/useBreakerSync.ts')
 
 // The render container, not the global `document`: other test files re-register the DOM globals.
@@ -113,6 +114,56 @@ describe('ConflictDrawer (HQ · 2)', () => {
   test('renders an empty shell when nothing is disputed', () => {
     renderStep(2, <ConflictDrawer />)
     expect(root.querySelector('[data-component="ConflictInspector"]')?.getAttribute('data-state')).toBe('empty')
+  })
+})
+
+describe('Several needs per facility at HQ', () => {
+  /** Crew #104's parallel report on the pump (same parent as #102's): down, needs a generator AND water. */
+  async function parallelMultiNeed() {
+    const { encodeEventToBytes, encodeRequestSet, DEMO_EVENT_2B_PUMP_DEAD_CONFLICT: basement } = await import(
+      '../../../contracts/index.ts'
+    )
+    return encodeEventToBytes({
+      protocolVersion: 1,
+      eventType: 'RESOURCE_REQUEST',
+      nodeNumericId: basement.nodeNumericId,
+      status: 'DOWN',
+      bufferMinutes: 0,
+      ...encodeRequestSet(['MOBILE_GENERATOR', 'WATER_TANKER']),
+      hlc: { ...basement.hlc, actorId: 104 },
+      parentHash: 0,
+    }).event
+  }
+
+  test('a conflict branch shows one [ REQ ] tag per need', async () => {
+    const seen = renderStep(6, <ConflictDrawer />)
+    const leaf = await parallelMultiNeed()
+    await rtl.act(async () => {
+      await seen.current!.actions.ingestEvents([leaf])
+    })
+    const cards = [...root.querySelectorAll('[data-component="ConflictBranchCard"], [data-component="StatusOption"]')]
+    const multi = cards.find((card) => card.textContent?.includes('Brygada #104'))!
+    expect(multi).toBeTruthy()
+    expect(multi.textContent).toContain('[ REQ: AGREGAT ]')
+    expect(multi.textContent).toContain('[ REQ: CYSTERNA ]')
+  })
+
+  test('NodeInspector lists every need with the crews that asked for it', async () => {
+    const seen = renderStep(6, <NodeInspector nodeId="pompownia-praga" />)
+    const leaf = await parallelMultiNeed()
+    await rtl.act(async () => {
+      await seen.current!.actions.ingestEvents([leaf])
+    })
+    const requests = root.querySelector('[data-component="ActiveRequests"]')!
+    expect(requests.getAttribute('data-state')).toBe('2')
+    expect(requests.textContent).toContain('Zapotrzebowanie')
+    expect(requests.textContent).toContain('[ REQ: AGREGAT · #102 + #104 ]')
+    expect(requests.textContent).toContain('[ REQ: CYSTERNA · #104 ]')
+  })
+
+  test('no requests, no block', () => {
+    renderStep(2, <NodeInspector nodeId="pompownia-praga" />)
+    expect(root.querySelector('[data-component="ActiveRequests"]')).toBeNull()
   })
 })
 
