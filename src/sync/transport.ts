@@ -395,6 +395,7 @@ export function createSyncTransport(options: SyncTransportOptions): SyncTranspor
   }
 
   const online = () => started && !offline
+  const isBrowserOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false
 
   const recordSent = (eventsCleared: number, via: TransportChannel) => {
     if (eventsCleared <= 0) return
@@ -544,6 +545,10 @@ export function createSyncTransport(options: SyncTransportOptions): SyncTranspor
   const scheduleReconnect = () => {
     cancelReconnect()
     if (!online() || relayUrl === null) return
+    if (isBrowserOffline()) {
+      update({ relayState: 'OFFLINE', reconnectAttempt: 0 })
+      return
+    }
     const attempt = snapshot.reconnectAttempt
     update({ relayState: 'BACKOFF', reconnectAttempt: attempt + 1 })
     reconnectTimer = schedule(() => {
@@ -554,6 +559,10 @@ export function createSyncTransport(options: SyncTransportOptions): SyncTranspor
 
   function connectRelay() {
     if (!online() || relayUrl === null || ws !== null) return
+    if (isBrowserOffline()) {
+      update({ relayState: 'OFFLINE' })
+      return
+    }
     update({ relayState: 'CONNECTING' })
     let socket: WebSocketLike
     try {
@@ -709,10 +718,28 @@ export function createSyncTransport(options: SyncTransportOptions): SyncTranspor
     }
   }
 
+  const handleBrowserOnline = () => {
+    if (!online() || relayUrl === null) return
+    connectRelay()
+    void flush()
+  }
+
+  const handleBrowserOffline = () => {
+    if (relayUrl === null) return
+    cancelReconnect()
+    closeSocket()
+    clearRelayState()
+    update({ relayState: 'OFFLINE', reconnectAttempt: 0 })
+  }
+
   return {
     async start() {
       if (started) return
       started = true
+      if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('online', handleBrowserOnline)
+        window.addEventListener('offline', handleBrowserOffline)
+      }
       if (createBroadcastChannel !== null) {
         bus = createBroadcastChannel(channelName)
         bus.onmessage = (event) => handleBusMessage(event.data)
@@ -725,6 +752,10 @@ export function createSyncTransport(options: SyncTransportOptions): SyncTranspor
 
     stop() {
       if (!started) return
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('online', handleBrowserOnline)
+        window.removeEventListener('offline', handleBrowserOffline)
+      }
       goOffline()
       started = false
       if (bus !== null) {

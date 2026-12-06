@@ -130,7 +130,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 export function createRelayServer(
   options: RelayServerOptions = {}
 ): RelayServerHandle {
-  const port = options.port ?? Number(process.env.PORT ?? 8787);
+  const port = options.port ?? Number(process.env.PORT || 8787);
   const dbPath =
     options.dbPath ?? process.env.DB_PATH ?? 'breaker-relay.sqlite';
   const tls = options.tls === undefined ? resolveTlsFromEnv() : options.tls;
@@ -174,6 +174,7 @@ export function createRelayServer(
   );
 
   const server = Bun.serve<RelaySocketData>({
+    hostname: '0.0.0.0',
     port,
     ...(tls ? { tls: { cert: tls.cert, key: tls.key } } : {}),
     fetch(req, srv) {
