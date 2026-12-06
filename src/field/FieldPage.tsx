@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { PACKET_BYTE_LENGTH, type InterventionPlacement, type ZoneId } from '../../contracts/index.ts'
+import {
+  PACKET_BYTE_LENGTH,
+  type BreakerEvent,
+  type HybridLogicalClock,
+  type InfrastructureNode,
+  type InterventionPlacement,
+  type ZoneId,
+} from '../../contracts/index.ts'
 import { useUiStore, type CrewActorId } from '../store/useUiStore.ts'
 import { useBreakerSync } from '../sync/useBreakerSync.ts'
 import { Brackets, PixelIcon, Shape, StatusBadge, cx, facilityDisplayName, shapeKindFor, useDismiss } from '../ui/index.ts'
@@ -29,6 +36,48 @@ function missionKey(placement: InterventionPlacement): string {
   return `${placement.assetId}:${placement.targetNodeId}`
 }
 
+function hlcAfter(a: HybridLogicalClock, b: HybridLogicalClock): boolean {
+  return (a.wallTimeMs - b.wallTimeMs || a.logicalCounter - b.logicalCounter || a.actorId - b.actorId) > 0
+}
+
+/**
+ * Missions a crew already confirmed, read from the shared event log so the answer survives a reload
+ * and is the same on every phone. A hookup is the crew's `UP` report carrying the asset's buffer,
+ * stamped after the latest dispatch to that node (the same rule `breakerCore` uses for auto-recall).
+ */
+function hookedUpMissionKeys(
+  placements: readonly InterventionPlacement[],
+  events: readonly BreakerEvent[],
+  nodes: readonly InfrastructureNode[],
+): ReadonlySet<string> {
+  const confirmed = new Set<string>()
+  if (placements.length === 0) return confirmed
+  const nodeIdByNumeric = new Map(nodes.map((n) => [n.numericId, n.id]))
+  const lastDispatch = new Map<string, HybridLogicalClock>()
+  const hookups: { readonly nodeId: string; readonly bufferMinutes: number; readonly hlc: HybridLogicalClock }[] = []
+  for (const ev of events) {
+    const nodeId = nodeIdByNumeric.get(ev.nodeNumericId)
+    if (nodeId === undefined) continue
+    if (ev.eventType === 'DISPATCH_INTERVENTION') {
+      const prev = lastDispatch.get(nodeId)
+      if (!prev || hlcAfter(ev.hlc, prev)) lastDispatch.set(nodeId, ev.hlc)
+    } else if (ev.eventType === 'STATUS_REPORT' && ev.status === 'UP' && ev.bufferMinutes > 0) {
+      hookups.push({ nodeId, bufferMinutes: ev.bufferMinutes, hlc: ev.hlc })
+    }
+  }
+  for (const placement of placements) {
+    const dispatchedAt = lastDispatch.get(placement.targetNodeId)
+    const done = hookups.some(
+      (h) =>
+        h.nodeId === placement.targetNodeId &&
+        h.bufferMinutes === placement.addedBufferMinutes &&
+        (dispatchedAt === undefined || hlcAfter(h.hlc, dispatchedAt)),
+    )
+    if (done) confirmed.add(missionKey(placement))
+  }
+  return confirmed
+}
+
 /** Crisp pixel north-east arrow (SVG — zero Unicode emoji). */
 function PixelArrowUpRight() {
   return (
@@ -53,6 +102,7 @@ export function FieldPage({
 
   const {
     instance,
+    events,
     reconciledStates,
     simulationResult,
     dispatchedPlacements,
@@ -144,11 +194,36 @@ export function FieldPage({
   }, [instance.nodes, activeZone, reconciledStates, simulationResult.nodeForecasts, outboxNodeNumbers])
 
   const confirmedSet = useMemo(() => new Set(confirmedMissions), [confirmedMissions])
+  const hookedUpSet = useMemo(
+    () => hookedUpMissionKeys(dispatchedPlacements, events, instance.nodes),
+    [dispatchedPlacements, events, instance.nodes],
+  )
 
   const activePlacements = useMemo(
-    () => dispatchedPlacements.filter((placement) => !confirmedSet.has(missionKey(placement))),
-    [dispatchedPlacements, confirmedSet],
+    () =>
+      dispatchedPlacements.filter((placement) => {
+        const key = missionKey(placement)
+        return !confirmedSet.has(key) && !hookedUpSet.has(key)
+      }),
+    [dispatchedPlacements, confirmedSet, hookedUpSet],
   )
+
+  // An order from HQ opens the mission card on whatever screen the crew is on (QR outbox, report,
+  // crew menu): the pinned strip alone lives only on the facility list. Orders already showing on the
+  // first render are left as they are. An order counts as new when it was not active a moment ago, so
+  // the same asset sent to the same node again after a demo reset opens the card again.
+  const previousMissionsRef = useRef<ReadonlySet<string> | null>(null)
+  useEffect(() => {
+    const keys = activePlacements.map(missionKey)
+    const previous = previousMissionsRef.current
+    previousMissionsRef.current = new Set(keys)
+    if (previous === null) return
+    const arrived = keys.some((key) => !previous.has(key))
+    if (!arrived) return
+    setCrewMenuOpen(false)
+    setHookupBanner(null)
+    setView('mission')
+  }, [activePlacements])
 
   const primaryMission = useMemo(() => {
     const inZone = activePlacements.find((p) => nodeById.get(p.targetNodeId)?.zone === activeZone)

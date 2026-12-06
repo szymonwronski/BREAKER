@@ -17,6 +17,7 @@ const { BrkSprites } = await import('../../ui/BrkSprites.tsx')
 const { FieldPage } = await import('../FieldPage.tsx')
 const { ChaosToolbar } = await import('../ChaosToolbar.tsx')
 
+import type { BreakerEvent } from '../../../contracts/index.ts'
 import type { DemoStep } from '../../sync/demoScenario.ts'
 
 afterEach(() => {
@@ -34,15 +35,18 @@ function renderField(options: {
   readonly simulatedOffline?: boolean
   readonly initialView?: 'list' | 'report' | 'outbox' | 'mission'
   readonly initialCrewMenuOpen?: boolean
+  /** Replaces the scenario's event log, e.g. to reopen the page on a log saved before a reload. */
+  readonly events?: readonly BreakerEvent[]
 } = {}) {
   const step = options.step ?? 0
   const scenario = demoScenario(step, 'FIELD')
   applyDemoUi(scenario)
 
+  const withEvents = options.events === undefined ? scenario : { ...scenario, events: options.events }
   const initial =
     options.simulatedOffline === undefined
-      ? scenario
-      : { ...scenario, simulatedOffline: options.simulatedOffline }
+      ? withEvents
+      : { ...withEvents, simulatedOffline: options.simulatedOffline }
 
   const impl = createMemoryBreakerSync({ role: 'FIELD', initial })
   const entry = options.path ?? `/field?step=${step}`
@@ -410,6 +414,9 @@ describe('MissionBanner and PinnedMissionStrip (field-3)', () => {
       await store.actions.dispatchPlan(derived.optimalPlan)
     })
 
+    // The new order opens the mission card at once; back on the list it stays pinned.
+    expect(container.querySelector('[data-component="MissionCard"]')).toBeTruthy()
+    rtl.fireEvent.click(container.querySelector('[data-component="BackToListButton"]')!)
     const strip = container.querySelector('[data-component="PinnedMissionStrip"]')
     expect(strip).toBeTruthy()
     expect(strip?.textContent).toContain('Aktywny rozkaz')
@@ -423,6 +430,75 @@ describe('MissionBanner and PinnedMissionStrip (field-3)', () => {
     expect(container.querySelector('[data-component="HookupConfirmedBanner"]')?.textContent).toContain(
       'PODPIĘCIE POTWIERDZONE · 28 B',
     )
+  })
+})
+
+describe('HQ dispatch arriving over sync opens the mission card (room relay)', () => {
+  /** The frames HQ sends when it dispatches the plan it sees for this event log. */
+  async function hqDispatchFrames(events: readonly BreakerEvent[]): Promise<Uint8Array[]> {
+    const { WARSAW_MCZK_INSTANCE, DEFAULT_EMERGENCY_ASSETS } = await import('../../../contracts/index.ts')
+    const { buildDispatchEvents, deriveBreakerState } = await import('../../sync/breakerCore.ts')
+    const derived = deriveBreakerState({ instance: WARSAW_MCZK_INSTANCE, events, assets: DEFAULT_EMERGENCY_ASSETS })
+    expect(derived.optimalPlan.placements.length).toBeGreaterThan(0)
+    const lastWallMs = Math.max(...events.map((ev) => ev.hlc.wallTimeMs))
+    let counter = 0
+    return buildDispatchEvents({
+      plan: derived.optimalPlan,
+      instance: WARSAW_MCZK_INSTANCE,
+      reconciledStates: derived.reconciledStates,
+      assets: DEFAULT_EMERGENCY_ASSETS,
+      nextHlc: () => ({ wallTimeMs: lastWallMs + 60_000, logicalCounter: counter++, actorId: 1 }),
+    }).map((encoded) => encoded.bytes)
+  }
+
+  test('a crew on the QR / radio outbox screen is switched to the order', async () => {
+    const { container, store } = renderField({ step: 2, simulatedOffline: false, initialView: 'outbox' })
+    expect(container.querySelector('[data-component="MissionCard"]')).toBeNull()
+    expect(container.querySelector('[data-component="PinnedMissionStrip"]')).toBeNull()
+
+    const frames = await hqDispatchFrames(store.getSnapshot().events)
+    await rtl.act(async () => {
+      await store.actions.ingestEvents(frames, 'WEBSOCKET_LAN_LTE', { enqueueOutbox: false })
+    })
+
+    const card = container.querySelector('[data-component="MissionCard"]')!
+    expect(card.getAttribute('data-state')).toBe('active')
+    expect(card.textContent).toContain('Rozkaz dyspozycyjny // HQ')
+  })
+
+  test('a crew in the middle of a report, with the crew menu open, is switched to the order', async () => {
+    const { container, store } = renderField({
+      step: 2,
+      simulatedOffline: false,
+      path: '/field/node/pompownia-praga?step=2',
+    })
+    expect(container.querySelector('[data-component="ReportSheet"]')).toBeTruthy()
+    rtl.fireEvent.click(container.querySelector('[data-component="CrewSwitcher"]')!)
+    expect(container.querySelector('[data-component="CrewSwitcherMenu"]')).toBeTruthy()
+    expect(container.querySelector('[data-component="MissionCard"]')).toBeNull()
+
+    const frames = await hqDispatchFrames(store.getSnapshot().events)
+    await rtl.act(async () => {
+      await store.actions.ingestEvents(frames, 'WEBSOCKET_LAN_LTE', { enqueueOutbox: false })
+    })
+
+    expect(container.querySelector('[data-component="MissionCard"]')).toBeTruthy()
+    expect(container.querySelector('[data-component="CrewSwitcherMenu"]')).toBeNull()
+  })
+
+  test('after a reload, an order the crew already hooked up neither reopens nor stays pinned', async () => {
+    const first = renderField({ step: 8 })
+    await rtl.act(async () => {
+      rtl.fireEvent.click(first.container.querySelector('[data-component="ConfirmHookupButton"]')!)
+    })
+    const savedLog = first.store.getSnapshot().events
+    rtl.cleanup()
+
+    // F5: local UI memory is gone, the event log is not.
+    const { container } = renderField({ step: 8, initialView: 'list', events: savedLog })
+    expect(container.querySelector('[data-component="MissionCard"]')).toBeNull()
+    const strip = container.querySelector('[data-component="PinnedMissionStrip"]')
+    expect(strip?.textContent ?? '').not.toContain('Agregat #1 → Pompownia Praga')
   })
 })
 
