@@ -163,7 +163,7 @@ describe('ReportSheet 2-tap fault, coalescing, Na zapasie button and conflict st
     })
 
     expect(store.getSnapshot().outboxEventIds).toHaveLength(1)
-    expect(container.querySelector('[data-component="OutboxStatus"]')?.textContent).toContain('Offline · 1 × 28 B')
+    expect(container.querySelector('[data-component="OutboxStatus"]')?.textContent).toContain('OFFLINE · 1×28 B')
     expect(container.querySelector('[data-component="OutboxCountBadge"]')?.textContent).toBe('1')
     expect(container.querySelector('[data-component="StatusReadout"]')?.textContent).toContain(
       'Zapisano lokalnie (IndexedDB) · 28 B',
@@ -180,7 +180,7 @@ describe('ReportSheet 2-tap fault, coalescing, Na zapasie button and conflict st
 
     expect(store.getSnapshot().outboxEventIds).toHaveLength(1)
     expect(genTile?.getAttribute('data-state')).toBe('selected')
-    expect(container.querySelector('[data-component="OutboxStatus"]')?.textContent).toContain('Offline · 1 × 28 B')
+    expect(container.querySelector('[data-component="OutboxStatus"]')?.textContent).toContain('OFFLINE · 1×28 B')
 
     // Open Outbox modal -> shows 1 pakiet (28 B), QR data URL and exact radio code BRK1-N002-G000-90D5
     const outboxBtn = container.querySelector('[data-component="OpenOutboxButton"]')!

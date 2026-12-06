@@ -65,10 +65,11 @@ describe('HQ·0 nominal and inspector (step 0)', () => {
     renderStep(0)
     expect(route().dataset.state).toBe('inspector')
     expect(one('CommsHorizon').dataset.state).toBe('stable')
-    expect(one('CommsHorizon').textContent).toBe('Łączność GSM: stabilna (22/22)')
+    expect(one('CommsHorizon').textContent).toBe('GSM OK (22/22)')
+    expect(one('LinkStatus').textContent).toContain('ONLINE · LOKALNIE')
     expect(one('LinkStatus').textContent).toContain('[ DELTA: 0 B ]')
     expect(all('ConflictPill')).toEqual([])
-    one('ImportTopologyButton')
+    expect(one('ImportTopologyButton').getAttribute('aria-label')).toBe('Mapy i topologia (JSON)')
 
     const inspector = one('NodeInspector')
     expect(inspector.dataset.nodeId).toBe('szpital-praski-dializy')
@@ -80,6 +81,8 @@ describe('HQ·0 nominal and inspector (step 0)', () => {
     expect(inspector.textContent).toContain('bufor: 47m')
     expect(all('GateInput', inspector).every((g) => g.dataset.state === 'ok')).toBe(true)
     expect(one('SimulateNodeFailureButton').dataset.target).toBe('szpital-praski-dializy')
+    // Inspector button omits repeated facility name meta to avoid clipping next to scrollbars
+    expect(one('SimulateNodeFailureButton').textContent).toBe('Symuluj awarię · 0m')
     expect(one('SimulateUpstreamSourceButton').dataset.target).toBe('gpz-praga-polnoc')
     expect(one('ReserveReady').textContent).toContain('2× AGREGAT (250/160 kVA)')
     expect(one('ReserveReady').textContent).toContain('1× CYSTERNA (10 000 L)')
@@ -140,10 +143,10 @@ describe('HQ·1 active cascade (step 2)', () => {
     // No field report has diverged from the catalog yet.
     expect(all('DriftBadge')).toEqual([])
 
-    expect(one('CommsHorizon').textContent).toBe('Zanik GSM [PRAGA-PŁN] · T+82m (2/3 LTE)')
+    expect(one('CommsHorizon').textContent).toBe('GSM [PRAGA] · T+82m (2/3)')
     expect(one('CommsHorizon').dataset.scope).toBe('zone')
     expect(one('LinkStatus').textContent).toContain('[ DELTA: 28 B ]')
-    expect(one('SimulateInterventionButton').textContent).toContain('[ 2 AGREGATY ]')
+    expect(one('SimulateInterventionButton').textContent).toContain('[ 2× GEN ]')
     expect(one('TimelineScrubber').querySelectorAll('[data-blackout]').length).toBe(16)
     expect(all('FailureMarker').map((m) => Number(m.dataset.minute))).toEqual([18, 55, 65, 82])
 
@@ -168,8 +171,8 @@ describe('HQ·1 active cascade (step 2)', () => {
     fireEvent.click(one('SimulateNodeFailureButton'))
 
     await waitFor(() => expect(one('CommsHorizon').dataset.scope).toBe('total'))
-    expect(one('CommsHorizon').textContent).toContain('Całkowity zanik GSM')
-    expect(one('CommsHorizon').textContent).toContain('(0/3 LTE)')
+    expect(one('CommsHorizon').textContent).toContain('BRAK GSM')
+    expect(one('CommsHorizon').textContent).toContain('(0/3)')
   })
 
   test('a queue row opens the inspector; closing it returns to the queue', () => {
@@ -193,7 +196,7 @@ describe('HQ·1 active cascade (step 2)', () => {
     expect(useUiStore.getState().isPlanOpen).toBe(false)
     expect(rail().dataset.state).toBe('queue')
     expect(one('CommsHorizon').dataset.state).toBe('rescued')
-    expect(one('CommsHorizon').textContent).toBe('Podgląd // GSM utrzymane (>6h)')
+    expect(one('CommsHorizon').textContent).toBe('GSM OK (>6h)')
 
     fireEvent.mouseLeave(btn)
     expect(useUiStore.getState().isHoveringIntervention).toBe(false)
@@ -328,7 +331,9 @@ describe('HQ·2 conflict and drift (step 6)', () => {
     expect(rail().dataset.state).toBe('queue')
 
     const pill = one('ConflictPill')
-    expect(pill.textContent).toBe('[ 1 KONFLIKT CRDT ]')
+    expect(pill.textContent).toBe('[ 1 KONFLIKT ]')
+    expect(one('TopBar').className).toContain('flex-nowrap')
+    expect(one('TopBar').className).toContain('h-13')
     fireEvent.click(pill)
     expect(useUiStore.getState().activeDrawer).toBe('CONFLICT')
     expect(rail().dataset.state).toBe('conflict')
@@ -346,7 +351,7 @@ describe('HQ·5 dispatched (step 8)', () => {
     expect(all('SimulateInterventionButton')).toEqual([])
     expect(one('NoFurtherActions').textContent).toBe('Brak dalszych działań — zasoby zadysponowane')
     expect(one('CommsHorizon').dataset.state).toBe('rescued')
-    expect(one('CommsHorizon').textContent).toBe('GSM utrzymane (>6h)')
+    expect(one('CommsHorizon').textContent).toBe('GSM OK (>6h)')
     expect(one('LinkStatus').textContent).toContain('[ DELTA: 56 B ]')
     expect(all('QueueRow', rail()).find((r) => r.dataset.nodeId === 'schron-sp50-praga')!.dataset.state).toBe('rescued')
     // Rescued nodes fail later than the static plan; that is not drift.
@@ -376,7 +381,7 @@ describe('top bar actions', () => {
     renderStep(null)
     fireEvent.click(one('LinkStatus'))
     await waitFor(() => expect(one('LinkStatus').dataset.state).toBe('offline'))
-    expect(one('LinkStatus').textContent).toContain('Offline · 0 × 28 B')
+    expect(one('LinkStatus').textContent).toContain('OFFLINE · 0×28 B')
     fireEvent.click(one('LinkStatus'))
     await waitFor(() => expect(one('LinkStatus').dataset.state).toBe('local'))
   })
@@ -386,6 +391,7 @@ describe('top bar actions', () => {
     const zone = () => one('ZoneSwitcher')
     expect(zone().dataset.zone).toBe('ALL')
     expect(zone().dataset.state).toBe('closed')
+    expect(zone().textContent).toContain('MCZK WAW /Wszystkie')
 
     fireEvent.click(zone())
     expect(zone().dataset.state).toBe('open')
@@ -398,7 +404,7 @@ describe('top bar actions', () => {
     fireEvent.click(options[1]!)
     expect(useUiStore.getState().selectedZone).toBe('PRAGA_POLNOC')
     expect(all('ZoneSwitcherMenu')).toEqual([])
-    expect(zone().textContent).toContain('MCZK Warszawa /Praga-Północ')
+    expect(zone().textContent).toContain('MCZK WAW /Praga-Płn')
 
     // Re-open and close with Escape
     fireEvent.click(zone())
@@ -457,11 +463,11 @@ describe('top bar actions', () => {
     expect(useUiStore.getState().isPlanOpen).toBe(true)
   })
 
-  test('top bar exposes Terminal brygady route link and footer exposes Scenariusze demo toggle', () => {
+  test('top bar exposes Brygada route link and footer exposes Scenariusze demo toggle', () => {
     renderStep(null)
     const fieldLink = one('FieldTerminalLink') as HTMLAnchorElement
     expect(fieldLink.getAttribute('href')).toBe('/field')
-    expect(fieldLink.textContent).toContain('Terminal brygady')
+    expect(fieldLink.textContent).toContain('Brygada')
 
     const demoBtn = one('DemoScenariosToggle')
     expect(all('ChaosBar')).toEqual([])
@@ -471,7 +477,7 @@ describe('top bar actions', () => {
     expect(all('ChaosBar')).toEqual([])
   })
 
-  test('narrow viewports (< 900px) show MobileHqGuard with /field CTA and bypass toggle', () => {
+  test('narrow viewports (< 900px) show MobileHqGuard with /field CTA (single arrow) and bypass toggle', () => {
     const origMatchMedia = window.matchMedia
     window.matchMedia = ((query: string) => ({
       matches: query.includes('899px'),
@@ -490,6 +496,7 @@ describe('top bar actions', () => {
       expect(guard.textContent).toContain('Kokpit HQ wymaga ekranu desktop')
       const cta = one('MobileGuardFieldLink') as HTMLAnchorElement
       expect(cta.getAttribute('href')).toBe('/field')
+      expect(cta.textContent).not.toContain('→')
 
       fireEvent.click(one('MobileGuardBypassButton'))
       expect(all('MobileHqGuard')).toEqual([])
@@ -497,6 +504,21 @@ describe('top bar actions', () => {
     } finally {
       window.matchMedia = origMatchMedia
     }
+  })
+
+  test('InterventionPlan auto-closes when outage is repaired and nothing remains dispatched or planned', async () => {
+    renderStep(7)
+    expect(rail().dataset.state).toBe('plan')
+    // Repair GPZ Praga (UP, 0m) and Pompownia Praga (UP, 0m) via map/inspector or store -> plan closes
+    const gpzBtn = document.querySelector<HTMLElement>('[data-component="NodeMarker"][data-node-id="gpz-praga-polnoc"] button')!
+    fireEvent.click(gpzBtn)
+    fireEvent.click(one('RestoreNodeButton'))
+    const pumpBtn = document.querySelector<HTMLElement>('[data-component="NodeMarker"][data-node-id="pompownia-praga"] button')!
+    fireEvent.click(pumpBtn)
+    fireEvent.click(one('RestoreNodeButton'))
+    // Re-open plan while nominal -> useEffect auto-closes it immediately
+    act(() => useUiStore.getState().setIsPlanOpen(true))
+    await waitFor(() => expect(useUiStore.getState().isPlanOpen).toBe(false))
   })
 
   test('no emoji anywhere in the cockpit', () => {
