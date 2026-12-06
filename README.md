@@ -4,9 +4,9 @@
 
 # BREAKER
 
-**Offline-First Urban Cascading-Failure Predictor & Cut-Set Intervention Optimizer**
+**Offline-First Urban Cascade Predictor & Crisis Intervention Engine**
 
-*Status maps show what already broke. BREAKER computes the next 4 hours of cross-sector survival, offline.*
+*Status maps show what already broke. BREAKER calculates the next 4 hours of urban dominoes and breaks the cascade, offline.*
 
 `0.35 ms Cut-Set Solver` · `28 B CRC-32 Frames` · `4-Channel Air-Gap Sync` · `0 Cloud Calls`
 
@@ -14,7 +14,7 @@
 
 <img src="docs/screenshots/step-7-plan.png" alt="BREAKER HQ Command Cockpit showing 58.7% cascade reduction preview over Warsaw" width="100%" />
 
-<sub><strong>HQ Command Cockpit (<code>/hq</code>):</strong> Sub-millisecond intervention plan deploying 2 mobile generators to true choke points (<code>Pompownia Praga</code> + <code>Węzeł LTE Praga</code>), cutting preventable cascade damage by <strong>58.7%</strong> and clearing the GSM blackout.</sub>
+<sub><strong>HQ Command Cockpit (<code>/hq</code>):</strong> Optimal cut-set computed in <code>&lt;1 ms</code>. Two mobile generators on <code>Pompownia Praga</code> and <code>Węzeł LTE Praga</code> cut preventable cascade damage by <strong>58.7%</strong>, protect <strong>2 hospitals and 82,700 residents</strong>, and clear the GSM blackout.</sub>
 
 </div>
 
@@ -22,72 +22,72 @@
 
 ## Why BREAKER
 
-- **Static plans cannot compute dominoes:** Municipal crisis plans (*Siatka Bezpieczeństwa*) list contacts per sector in separate rows. As NIK audits on water blackouts and the 2024 Kłodzko/Nysa floods showed, static binders fail when compound outages and degraded batteries collide.
-- **Cross-silo blind spots:** `Szpital Praski` has 240 min of diesel power, yet loses dialysis water at `T+65m` when `Pompownia Praga` exhausts its 18 min UPS.
-- **Zero-cloud sovereignty:** Classified utility feeder and pipe schematics never leave the local crisis center (`MCZK` / `PCZK`). Only opaque 28-byte numeric deltas move over the wire.
+- **Binders do not tick:** Statutory crisis plans (*Siatka Bezpieczeństwa*) separate power, water, and telecoms into static tables. NIK audits and the 2024 Kłodzko/Nysa floods proved paper matrices go blind when faults compound and cold batteries die early.
+- **Hospitals fail silently:** `Szpital Praski` holds 240 min of diesel power, so power boards mark it safe. It still loses dialysis water at `T+65m` once `Pompownia Praga` exhausts its 18 min UPS.
+- **Schematics never touch the cloud:** Utility feeder and pipe graphs are classified. BREAKER runs on-premise inside municipal and county crisis centers (`MCZK` / `PCZK`), syncing only opaque 28-byte deltas.
 
 ---
 
 ## Core Features
 
-- **AND/OR Cascade Engine:** Deterministic 4-hour propagation across `POWER`, `WATER`, `COMMS`, and `HEAT` with zone-scoped GSM blackout horizons (`src/engine/`).
-- **`<1 ms` Cut-Set Optimizer:** Pruned multi-asset solver with physical realism guards (never places a trailer generator on a 110 kV GPZ) and ETA arrival margins (`src/engine/solver.ts`).
-- **Safety-First Pessimistic CRDT:** Causal `parentHash` fork detection immune to NTP-less clock drift. Alarms on worst-case bounds and shows drift vs. static catalog plans (`src/sync/crdt.ts`).
-- **28 B Binary Codec & 4-Channel Sync:** Fixed `DataView` CRC-32 frames (`10.1x` smaller than JSON) degrading across WebSocket relay, `BroadcastChannel`, 1 static QR code (up to 10 events), and a 19-char CRC-16 VHF radio code (`contracts/wireCodec.ts`).
-- **OLED Field Terminal & BYO Topology:** Gloved-hand `#000000` `/field` PWA with 2-tap multi-resource reporting, closed-loop HQ mission cards, auto-recall on grid repair, and offline JSON topology import with a built-in `PCZK Kłodzko` flood preset.
+- **4-Hour Cross-Silo Cascade Engine:** Propagates `AND`/`OR` dependencies across `POWER`, `WATER`, `COMMS`, and `HEAT`, pinpointing exact failure times and zone GSM blackouts (`src/engine/`).
+- **`<1 ms` Cut-Set Optimizer:** Ranks mobile generator and water tanker placements against real travel ETAs and physical guards, never assigning a trailer generator to a 110 kV substation (`src/engine/solver.ts`).
+- **Clock-Skew-Safe Pessimistic CRDT:** Detects conflicting offline reports via causal `parentHash` without NTP, alarms on worst-case bounds, and highlights drift against static paper plans (`src/sync/crdt.ts`).
+- **28-Byte Binary Sync & Air-Gap Fallbacks:** Packs status, multi-resource requests, and CRC-32 into 28 bytes (`10.1x` smaller than JSON), degrading from WebSocket/LAN to 1 static QR code or a 19-char CRC-16 VHF voice code (`contracts/wireCodec.ts`).
+- **Gloved-Hand OLED Terminal (`/field`):** Pure `#000000` mobile PWA for 2-tap offline reporting, closed-loop HQ mission cards, automatic asset recall on grid repair, and offline GIS/JSON topology imports.
 
 ---
 
 ## Product Walkthrough
 
-### 1. Active Cross-Silo Cascade (`?step=2`)
-`GPZ Praga-Północ` drops at `T+0`. BREAKER maps the 4-hour domino chain: `Pompownia Praga` (`T+18m`), `Hala OSiR Targówek` (`T+55m`), `Szpital Praski` water starvation (`T+65m`, dual ring), `Węzeł LTE Praga` (`T+82m`), and cross-river `Szpital Kopernika` (`T+113m`).
+### 1. First Domino & Hidden Cross-Silo Failure (`?step=2`)
+`GPZ Praga-Północ` trips at `T+0`. Within milliseconds, BREAKER exposes the downstream chain: `Pompownia Praga` (`T+18m`), `Hala OSiR Targówek` (`T+55m`), `Szpital Praski` dialysis water loss (`T+65m`, dual ring), `Węzeł LTE Praga` (`T+82m`), and cross-river `Szpital Kopernika` (`T+113m`).
 
 <img src="docs/screenshots/step-2-cascade.png" alt="Active cross-silo cascade on Warsaw HQ map" width="100%" />
 
-### 2. `+4h` Timeline Scrubber & GSM Blackout Zone (`?step=3`)
-Scrubbing or playing (`15x` / `60x` / `180x`) to `T+90m (19:30)` previews wave-by-wave facility loss and overlays the hatched Praga cellular blackout zone.
+### 2. Scrubbing Into the Blackout (`?step=3`)
+Play (`15x` / `60x` / `180x`) or scrub to `T+90m (19:30)` to watch facilities drop wave by wave as the hatched Praga GSM blackout closes over the right bank.
 
 <img src="docs/screenshots/step-3-scrubber.png" alt="Future scrubber at T+90m inside the GSM blackout zone" width="100%" />
 
-### 3. Air-Gap QR / VHF Ingest & Pessimistic CRDT Conflict (`?step=5`, `?step=6`)
-Offline crews report via optical QR (`jsQR`) or a 19-char CRC-16 VHF voice code (`BRK1-N002-G000-90D5`).
+### 3. Air-Gap Sync & Pessimistic Conflict Resolution (`?step=5`, `?step=6`)
+When IP networks die, HQ ingests field reports via webcam QR (`jsQR`) or a 4-second CRC-16 VHF radio code (`BRK1-N002-G000-90D5`).
 
-<img src="docs/screenshots/step-5-airgap.png" alt="Air-gap offline ingest modal with CRC-16 VHF verification" width="100%" />
+<img src="docs/screenshots/step-5-airgap.jpg" alt="Live webcam QR ingest receiving a 28 B CRC-32 packet from a phone in offline mode" width="100%" />
 
-When Patrol `#103` (drifted clock `18:14`) reports `40m` while Basement Crew `#102` (`18:10`) reports `0m + REQ: AGREGAT`, BREAKER rejects naive Last-Write-Wins (`T+87m`), flags the conflict (`0 | 40m`), and pulls `Szpital Praski` immediately to **`T+47m`** (`-18m` vs. static plan).
+Patrol `#103` (clock skewed to `18:14`) estimates `40m` left; Basement Crew `#102` (`18:10`) reports `0m + REQ: AGREGAT`. Naive Last-Write-Wins would delay the alarm to `T+87m`. BREAKER flags the split (`0 | 40m`) and snaps `Szpital Praski` immediately to **`T+47m`** (`-18m` ahead of the static plan).
 
 <img src="docs/screenshots/step-6-conflict.png" alt="Safety-first pessimistic CRDT conflict drawer" width="100%" />
 
-### 4. Closed-Loop Dispatch (`?step=8`)
-Dispatching (`56 B` = 2 x `28 B`) calms rescued subgraphs to cyan, clears the GSM blackout (`GSM OK >6h`), honestly flags out-of-reach nodes, and pushes mission cards to `/field`.
+### 4. Arresting the Cascade (`?step=8`)
+One click dispatches `56 B` (`2 x 28 B`), locking rescued subgraphs to cyan, clearing the GSM blackout (`GSM OK >6h`), honestly listing out-of-reach sites, and pushing live orders to `/field`.
 
 <img src="docs/screenshots/step-8-dispatched.png" alt="Dispatched and arrested cascade on HQ cockpit" width="100%" />
 
-### 5. Mobile Field Crew Terminal (`/field` · OLED `#000000`)
+### 5. Built for Wet Gloves & Dead Batteries (`/field` · OLED `#000000`)
 
 <table>
   <tr>
     <td align="center" width="33%">
       <img src="docs/screenshots/field-report.png" alt="2-tap offline fault report" width="100%" />
       <br />
-      <sub><strong>2-Tap Report (<code>28 B</code>)</strong><br />Status + multi-resource bitmask</sub>
+      <sub><strong>2-Tap Offline Report (<code>28 B</code>)</strong><br />Fault status + multi-need bitmask</sub>
     </td>
     <td align="center" width="33%">
       <img src="docs/screenshots/field-outbox-qr.png" alt="Offline static QR and VHF radio outbox" width="100%" />
       <br />
-      <sub><strong>Air-Gap Outbox</strong><br />1 static QR + <code>BRK1</code> VHF code</sub>
+      <sub><strong>Zero-Signal Outbox</strong><br />1 static QR + 19-char VHF code</sub>
     </td>
     <td align="center" width="33%">
       <img src="docs/screenshots/field-mission.png" alt="Active HQ mission dispatch card" width="100%" />
       <br />
-      <sub><strong>Active HQ Mission</strong><br /><code>ETA 14m · +33m</code> margin + 1-tap ACK</sub>
+      <sub><strong>Closed-Loop HQ Order</strong><br /><code>ETA 14m · +33m</code> margin · 1-tap ACK</sub>
     </td>
   </tr>
 </table>
 
-### 6. Offline Topology Import & `PCZK Kłodzko` Preset
-Any Polish county (`380` `PCZK` / `MCZK`) can validate and hot-load local GIS/JSON graphs offline, including the built-in 8-node `PCZK Kłodzko / Nysa` flood archetype.
+### 6. Ready for All 380 Counties (`PCZK Kłodzko` Preset)
+Drop any local GIS/JSON graph into `/hq` offline, or switch in one click to the built-in 8-node `PCZK Kłodzko / Nysa` flood topology.
 
 <img src="docs/screenshots/klodzko-preset.png" alt="Built-in PCZK Klodzko 8-node flood topology cascade" width="100%" />
 
@@ -123,9 +123,9 @@ flowchart LR
   HQ_UI -- "28 B Dispatch / Resolve" --> HQ_DB
 ```
 
-- **Wire format:** Fixed `28 B` frame (`eventType`, `nodeNumericId`, `status`, multi-need bitmask / dispatch metadata, `bufferMinutes`, 48-bit HLC, causal `parentHash`, IEEE CRC-32).
-- **Verified performance:** `0.10-0.35 ms` solver on 22 nodes (`1.87-5.68 ms` on 132 nodes, `35-47x` lossless pruning speedup), `0` outbound requests on offline `F5` (33 precached PWA assets), and a unified fail-time model verified by a 1,500-DAG differential fuzz test.
-- **Honest scope:** Cascade engine, cut-set solver, CRDT, 28 B codec, offline PWA, and Bun relay are 100% real. Warsaw (22 nodes) and Kłodzko (8 nodes) use real OSM/UKE coordinates with replaceable zonal dependency graphs.
+- **28-Byte Wire Contract:** Fixed `DataView` frame carrying event type, numeric facility ID, status, multi-need bitmask or dispatch ETA, remaining minutes, 48-bit HLC, causal `parentHash`, and IEEE CRC-32.
+- **Benchmarked & Fuzz-Tested:** `0.10-0.35 ms` solver on 22 nodes (`1.87-5.68 ms` on 132 nodes, `35-47x` lossless pruning speedup), `0` outbound requests on offline `F5` (33 precached assets), and 481 passing tests including a 1,500-DAG differential fuzz test.
+- **Real vs. Seeded:** Cascade engine, cut-set solver, CRDT, 28 B codec, offline PWA, and Bun relay are 100% real. Warsaw (22 nodes) and Kłodzko (8 nodes) pair real OSM/UKE coordinates with importable zonal dependency graphs.
 
 ---
 
@@ -143,10 +143,10 @@ flowchart LR
 ## Quick Start
 
 ```bash
-bun install                  # Install dependencies (Bun only)
-bun test && bun run typecheck # Run full test suite & strict tsc -b
-bun run dev                  # Start HTTPS dev server (/hq and /field)
-bun run relay                # Optional on-premise WebSocket relay (:8787)
+bun install                      # Install dependencies (Bun only)
+bun test && bun run typecheck    # Run 481 tests & strict tsc -b
+bun run dev                      # Start local HTTPS dev server (/hq, /field)
+bun run relay                    # Optional on-premise WebSocket relay (:8787)
 bun run build && bun run preview # Production offline PWA over LAN HTTPS (:4173)
 ```
 
