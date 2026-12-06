@@ -33,8 +33,8 @@
     * Right-hand **Urgency Countdown Rail** populates immediately:
       1. `T+18m` — **Pompownia Strefowa Praga** *(UPS 18m)*
       2. `T+55m` — **Hala Ewakuacyjna OSiR Targówek** *(Cross-district feeder!)*
-      3. `T+65m` — **Szpital Praski (SOR i Stacja Dializ)** *(Silo paper plan says `~~SAFE 240m diesel~~`; cross-silo `WATER` loss hits at `18m + 47m = 65m`!)*
-      4. `T+82m` — **Węzeł LTE Praga-Centralna** *(Top bar amber clock ignites: **`📡 COMMS BLACKOUT IN: 82 MIN`**)*
+      3. `T+65m` — **Szpital Praski (SOR i Stacja Dializ)** *(Silo paper plan says `~~SAFE 240m diesel~~` — and power really is safe: the hospital generator holds ~12–48 h of fuel (typically ~24 h + fuel deliveries per § 30 MZ), so `240m` is simply the full 4-hour simulation window and the inner power ring stays solid. Cross-silo `WATER` loss still stops dialysis at `18m + 47m = 65m`: the dialysis station's reverse-osmosis (RO) unit needs continuous mains pressure, and its sterile post-RO buffer only finishes the running cycle.)*
+      4. `T+82m` — **Węzeł LTE Praga-Centralna** *(Top bar amber clock ignites: **`📡 COMMS BLACKOUT IN: 82 MIN`** — catalog autonomy of the 48 V DC battery packs is 2–4 h, but older lead-acid cells lose 30–50% of capacity in December frost.)*
 * **Click 3 (`0:40`) — Scrub Into the Future (`▶ PLAY 60×`):**
   * Click **`[▶ PLAY 60×]`** on the bottom `TERAZ → +4H` timeline scrubber (runs `T+0m → T+240m` in 4 seconds and stops at `+240m`, then drag back to `TERAZ`).
   * **Visible Feedback:** Judges watch Warsaw's right bank collapse wave-by-wave across the Vistula (`T+113m` even hits `Szpital Dziecięcy Kopernika` via cross-river pressure drop!) and cross into the red hatched **`COMMS BLACKOUT ZONE`** at `T+82m`.
@@ -66,7 +66,7 @@
 * **Click 7 (`2:00`) — Compute Optimal Intervention (`<1 ms`):**
   * Point at available MCZK fleet (`2× Mobilny Agregat`, `1× Cysterna Wody`) in the right rail and click **`[⚡ BREAK CASCADE]`**.
   * **Hover over Recommended Plan (`2:10`):**
-    * Notice `GPZ Praga` (`110 kV`) is grayed out (`canReceiveMobileGenerator: false` — physical realism!) and `Szpital Praski` power is skipped (already has 240m diesel!).
+    * Notice `GPZ Praga` (`110 kV`) is grayed out (`canReceiveMobileGenerator: false` — physical realism!) and `Szpital Praski` power is skipped (its own diesel, ~24 h per § 30 MZ, outlasts the whole 4-hour window!).
     * Solver highlights **Choke Point #1: `Pompownia Praga` (`Agregat #1`, ETA `14m` vs `47m` hospital deadline = `+33m` safety margin!)** and **Choke Point #2: `Węzeł LTE Praga-Centralna` (`Agregat #2`, ETA `19m` vs `82m` blackout = `+63m` margin!)**.
     * **Counterfactual Preview:** Doomed red edges turn **dashed cyan (`RESCUED`)** across `Pompownia → Szpital Praski` and `Węzeł LTE Praga-Centralna`, plus the cross-river `Szpital Dziecięcy Kopernika`; downstream `POZ Jagiellońska` and `Schron SP 50` gain time (`T+75m → T+95m`, `T+90m → T+120m`). HUD displays (all values computed live by `solver.ts`):
       **`PREVENTABLE CASCADE CUT: 58.7% · SAVED: 82,700 OSÓB · 2 SZPITALE (PRASKI + KOPERNIKA) · COMMS BLACKOUT CLEARED`**.

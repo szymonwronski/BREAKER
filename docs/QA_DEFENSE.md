@@ -1,6 +1,6 @@
 # BREAKER — Harsh-Judge Q&A Playbook (`docs/QA_DEFENSE.md`)
 
-> Memorize these 8 answers before the 3-minute finalist Q&A at 13:30 on Sunday. Every single one turns a skeptical mentor/judge trap into an architectural flex.
+> Memorize these 10 answers before the 3-minute finalist Q&A at 13:30 on Sunday. Every single one turns a skeptical mentor/judge trap into an architectural flex.
 
 ---
 
@@ -8,13 +8,13 @@
 **Answer (100% Fact-Checked Against Polish Law & NIK Audits):**  
 1. **Mentor overestimates what is inside a statutory PZK (*Siatka Bezpieczeństwa* ≠ dynamic time model):** Under Poland's *2007 Crisis Management Act*, municipal and county *Plany Zarządzania Kryzysowego* (including Warsaw's PZK at *Stołeczne Centrum Bezpieczeństwa*) are **not** minute-by-minute cascading physics calculators! Their core is the **Siatka Bezpieczeństwa**—a static competency matrix (*Podmiot wiodący / współpracujący*: *"who is in charge and whom to call"*) where power outages, water failures, and telecom blackouts live in **separate table rows**, plus static phonebooks and generator inventories.
 2. **Confirmed by official NIK (Najwyższa Izba Kontroli) audits:** NIK's audits on municipal **"wodny blackout"** (power-loss impact on water supply) and on the **September 2024 Kłodzko/Opolszczyzna floods** explicitly found that most local governments *never analyzed* how power failures cascade into water loss, relied on outdated "drawer" binders, and lacked real-time information flow between infrastructure operators and crisis HQs—especially when real buffers (aged/cold UPS dying at `0m` instead of catalog `18m`) diverge from nominal specs.
-3. **Cross-Operator SCADA Silos & 380 County `PCZK`s:** Even in Warsaw (24/7 MSK/SCB), power (`Stoen / PGE`), water (`MPWiK`), heating (`Veolia`), LTE (`4 private telcos`), and hospitals (`City, Marshal, Ministry`) run **separate internal dispatch systems** coordinated by phone/TETRA—and in **370+ county `PCZK` centers**, 2–3 duty officers have only a static Word/PDF binder and OSP radios when LTE drops.
+3. **Cross-Operator SCADA Silos & 380 Crisis Centers (314 `PCZK` + 66 `MCZK`):** Even in Warsaw (24/7 MSK/SCB), power (`Stoen / PGE`), water (`MPWiK`), heating (`Veolia`), LTE (`4 private telcos`), and hospitals (`City, Marshal, Ministry`) run **separate internal dispatch systems** coordinated by phone/TETRA—and in the **380 crisis centers (314 county `PCZK` + 66 city `MCZK`)**—above all the county ones—2–3 duty officers have only a static Word/PDF binder and OSP radios when LTE drops.
 
 ---
 
 ### Q1: *"You can't predict when a transformer will randomly blow up! Isn't 'predictive failure' fake?"*
 **Answer:**  
-BREAKER never predicts the random external trigger—it enters action **the second the first failure is confirmed** (e.g., storm trips `GPZ Praga` at `18:00`) and deterministically computes **when downstream backup buffers (18m pump UPS, 47m hospital water tank, 82m LTE batteries) will run dry over the next 4 hours**. Nobody dies in minute 1; they die in minute 65 from hidden cross-sector dependencies (`Power → Water → Dialysis`).
+BREAKER never predicts the random external trigger—it enters action **the second the first failure is confirmed** (e.g., storm trips `GPZ Praga` at `18:00`) and deterministically computes **when downstream backup buffers (18m pump UPS, 47m sterile post-RO water buffer at the hospital dialysis station, 82m winter-derated LTE batteries) will run dry over the next 4 hours**. Nobody dies in minute 1; they die in minute 65 from hidden cross-sector dependencies (`Power → Water → Dialysis`).
 
 ---
 
@@ -27,7 +27,7 @@ BREAKER never predicts the random external trigger—it enters action **the seco
 
 ### Q3: *"If it's 'zero cloud / local', how does it sync when internet is available—and do staff have to refresh the page every day before a blackout?"*
 **Answer:**  
-* **"Zero external cloud" ≠ "zero network":** Each county/city crisis center (**PCZK / MCZK**— ~380 permanent **24/7/365** units across Poland under the *Crisis Management Act*, such as Warsaw's *Stołeczne Centrum Bezpieczeństwa*) hosts its own lightweight on-premise sync relay on backup power. Outside major blackouts, they use BREAKER daily for routine outages and **winter stress-testing** (*"Which 2 substations put the most hospital beds at risk?"*).
+* **"Zero external cloud" ≠ "zero network":** Each county/city crisis center (**PCZK / MCZK**— 380 permanent **24/7/365** units across Poland: 314 county `PCZK` + 66 city `MCZK` under the *Crisis Management Act*, such as Warsaw's *Stołeczne Centrum Bezpieczeństwa*) hosts its own lightweight on-premise sync relay on backup power. Outside major blackouts, they use BREAKER daily for routine outages and **winter stress-testing** (*"Which 2 substations put the most hospital beds at risk?"*).
 * **No daily manual refresh:** Static topology changes once a quarter, syncing automatically on station Wi-Fi.
 * **Topology never crosses the wire:** During a crisis, only **28-byte numeric deltas** (`nodeId: 2 | DOWN | 0m`) sync over LTE, LAN, QR, or radio—even if intercepted, a 28-byte packet reveals zero city schematics, and field phones don't even need the classified city dependency graph to submit reports.
 
@@ -57,3 +57,18 @@ In a blackout without NTP, smartphone clocks drift. In our benchmarked scenario,
 ### Q7: *"Won't combinatorial optimization over a whole city freeze the browser?"*
 **Answer:**  
 We spiked and benchmarked it (`docs/SPIKE.md`): by pruning candidate targets strictly to *threatened, physically compatible nodes* (`failsAtMinute <= horizon`), `BREAK CASCADE` evaluates the 22-node Warsaw district in **`0.35 ms`** and a 132-node full metropolitan grid in **`5.68 ms`** (`35.3x` faster than unpruned search)—well inside a single 60 FPS browser frame on a standard laptop offline.
+
+---
+
+### Q8: *"Polish hospitals must keep a 12-hour water reserve (§ 29 MZ) and a generator for at least a day (§ 30 MZ). Where do 47 minutes come from?"*
+**Answer:**  
+1. **Power: we agree, and the model shows it.** A hospital generator realistically holds ~12–48 h of fuel (typically ~24 h, plus fuel deliveries under § 30 MZ). In BREAKER `240m` is simply the full 4-hour simulation window, so `Szpital Praski`'s inner power ring stays fully safe for the whole run.
+2. **Water: § 29 MZ covers domestic water, not dialysis.** The 12-hour reserve is for drinking and sanitary use. The dialysis station needs **continuous mains pressure** feeding its reverse-osmosis (RO) system, at 120–190 L per treatment. The sterile buffer after RO is deliberately small, because stored purified water grows biofilm and endotoxins, so it only lasts long enough to finish the running cycle. When the pump drops (`T+18m`), that buffer gives `47m`, and dialysis stops at `T+65m`.
+3. **Say (PL):** *„Prąd jest bezpieczny — agregat ma paliwo na dobę i pokrywa całe 4-godzinne okno symulacji. Ale § 29 dotyczy wody bytowej. W Szpitalu Praskim, na stacji dializ, odwrócona osmoza potrzebuje ciągłego ciśnienia z sieci, a sterylny bufor po RO jest celowo mały, żeby nie hodować biofilmu. Starcza na dokończenie bieżącego cyklu — 47 minut.”*
+
+---
+
+### Q9: *"LTE base stations hold 2–4 hours on batteries. Why only 82 minutes?"*
+**Answer:**  
+2–4 h is the catalog autonomy of the 48 V DC battery packs at room temperature. Many sites still run older lead-acid cells, and in December frost those realistically lose 30–50% of their capacity, while an outage drives traffic up as everyone calls at once. `82m` is that winter-derated figure. It is also a single `localBufferMinutes` value in the topology JSON: a telco that knows its real autonomy overrides it in one edit, or a field crew reports it live in 2 taps.
+**Say (PL):** *„Katalogowo 2–4 godziny na pakietach 48 V DC, ale to w temperaturze pokojowej. W grudniowym mrozie starsze akumulatory kwasowo-ołowiowe tracą realnie 30–50% pojemności — stąd 82 minuty. To jedna liczba w topologii; operator poprawia ją jednym wpisem.”*

@@ -148,7 +148,9 @@ function DependencyGate({ node, rule }: { node: InfrastructureNode; rule: Depend
       return {
         icon: <PixelIcon name="gen" size={16} className="text-text-2" />,
         name: 'Agregat własny',
-        meta: `bufor: ${minutes}m`,
+        // The engine keeps 240 (the whole 4 h window) so cut-set weights stay put; the real diesel
+        // reserve is ~24 h (§ 30 MZ), so a buffer that outlasts the window reads as 24 h.
+        meta: minutes >= 240 ? 'bufor: 24h (okno >4h)' : `bufor: ${minutes}m`,
         state,
         bufferMinutes: minutes,
       }

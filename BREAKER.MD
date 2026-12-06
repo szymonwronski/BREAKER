@@ -13,7 +13,7 @@ Statutory crisis plans (*Siatka Bezpieczeństwa*) are static *"who calls whom"* 
 
 ### What BREAKER Is — and Is NOT
 * **NOT a fortune-teller:** Never claims to predict random transformer explosions. It activates **the second an initial fault is confirmed** and deterministically propagates finite backup-buffer depletion (`UPS`, `water hydro-tanks`, `diesel reserves`, `LTE tower batteries`).
-* **NOT a citizen crowd-reporting app:** Zero chicken-and-egg mass civilian install requirement. Deployed **on-premise across Poland's ~380 county and municipal crisis centers (`PCZK` / `MCZK`)**, which operate **24/7/365** under Poland's *2007 Crisis Management Act* (e.g., *Stołeczne Centrum Bezpieczeństwa* in Warsaw or *PCZK Kłodzko*).
+* **NOT a citizen crowd-reporting app:** Zero chicken-and-egg mass civilian install requirement. Deployed **on-premise across Poland's 380 county and city crisis centers (314 `PCZK` + 66 `MCZK`)**, which operate **24/7/365** under Poland's *2007 Crisis Management Act* (e.g., *Stołeczne Centrum Bezpieczeństwa* in Warsaw or *PCZK Kłodzko*).
 * **NOT an AI chatbot / LLM wrapper:** Zero chat inputs, zero free-text forms, zero OpenAI/Anthropic/cloud calls. 100% deterministic graph math, binary wire codecs, and causal CRDTs.
 
 ### Fact-Checked Polish Domain Truth (NIK & Statutory PZK — Never Misstate!)
@@ -41,8 +41,8 @@ Statutory crisis plans (*Siatka Bezpieczeństwa*) are static *"who calls whom"* 
 * **Canonical Warsaw Demo Timers (when `gpz-praga-polnoc` goes `DOWN` at `T=0`):**
   1. `pompownia-praga`: **`T+18m`** (`18m` booster UPS; `38,400` residents).
   2. `schron-osir-targowek`: **`T+55m`** (cross-district feeder; `900` evacuees).
-  3. `szpital-praski-dializy`: **`T+65m`** (`bottleneckResource: 'WATER'` — `18m` pump + `47m` hospital hydro-tank, **even though its own `agregat-szpital-praski` gives `240m` of power!** `1,450` patients/staff).
-  4. `lte-praga-centralna`: **`T+82m`** (**Comms Blackout Horizon** — `42,000` residents lose GSM/LTE).
+  3. `szpital-praski-dializy`: **`T+65m`** (`bottleneckResource: 'WATER'` — `18m` pump + `47m` sterile post-RO buffer at the dialysis station, which needs continuous water pressure for reverse osmosis, **even though its own `agregat-szpital-praski` covers the full `240m` simulation window!** Realistically the generator holds ~12–48 h of fuel, typically ~24 h + fuel deliveries per § 30 MZ. `1,450` patients/staff).
+  4. `lte-praga-centralna`: **`T+82m`** (**Comms Blackout Horizon** — `42,000` residents lose GSM/LTE; catalog autonomy of the 48 V DC packs is 2–4 h, but older lead-acid cells lose 30–50% of capacity in December frost).
   5. `schron-sp50-praga`: **`T+108m`**; `szpital-kopernika` (left-bank Powiśle cross-river pressure drop): **`T+113m`**.
 
 ### B. Safety-First Pessimistic CRDT (`src/sync/crdt.ts`)
@@ -123,7 +123,7 @@ Operators in a crisis center read **terse SCADA telemetry**, never conversationa
    * Click `SYMULUJ INTERWENCJĘ` (`0.35 ms`): GPZ 110 kV physically locked out; solver targets **`Pompownia Praga` (`ETA 14m`, `+33m` margin)** + **`Węzeł LTE Praga` (`ETA 19m`, `+63m` margin)** (`86% REDUKCJA KASKADY`, `Hala OSiR` flagged `BRAK REZERWY`).
    * Click `ZADYSPONUJ ZASOBY [ 56 B ]` -> map turns `#3fc4f4` cyan, GSM blackout clears, physical `#000000` OLED phone displays `ROZKAZ // HQ`.
 4. **`3:20–4:45` · Durov Engineering Quadrant + Closing Line:**
-   * `28 B` binary CRC-32 · Safety-First CRDT · `0.35 ms` pruned cut-set solver · `380 × PCZK/MCZK` 24/7 on-premise instances.
+   * `28 B` binary CRC-32 · Safety-First CRDT · `0.35 ms` pruned cut-set solver · `380 × PCZK/MCZK` (314 + 66) 24/7 on-premise instances.
    * Close: *„W blackoucie ludzie nie giną w pierwszej minucie, kiedy gaśnie światło — giną w 65. minucie, w ciszy między silosami. Dzięki BREAKER żaden szpital w Polsce nie zgaśnie po cichu.”*
 
 ---

@@ -78,7 +78,8 @@ describe('HQ·0 nominal and inspector (step 0)', () => {
     expect(inspector.textContent).toContain('Szpital Praski · węzeł #004')
     expect(all('DependencyGate', inspector).map((g) => g.dataset.state)).toEqual(['or', 'and'])
     expect(inspector.textContent).toContain('Agregat własny')
-    expect(inspector.textContent).toContain('bufor: 240m')
+    expect(inspector.textContent).toContain('bufor: 24h (okno >4h)')
+    expect(inspector.textContent).not.toContain('bufor: 240m')
     expect(inspector.textContent).toContain('Zbiornik wewn.')
     expect(inspector.textContent).toContain('bufor: 47m')
     expect(all('GateInput', inspector).every((g) => g.dataset.state === 'ok')).toBe(true)
@@ -479,7 +480,7 @@ describe('top bar actions', () => {
     expect(all('ChaosBar')).toEqual([])
   })
 
-  test('narrow viewports (< 900px) show MobileHqGuard with /field CTA (single arrow) and bypass toggle', () => {
+  test('narrow viewports (< 900px) show MobileHqGuard with only the /field CTA (single arrow), no bypass', () => {
     const origMatchMedia = window.matchMedia
     window.matchMedia = ((query: string) => ({
       matches: query.includes('899px'),
@@ -500,9 +501,9 @@ describe('top bar actions', () => {
       expect(cta.getAttribute('href')).toBe('/field')
       expect(cta.textContent).not.toContain('→')
 
-      fireEvent.click(one('MobileGuardBypassButton'))
-      expect(all('MobileHqGuard')).toEqual([])
-      one('WarsawMap')
+      expect(all('MobileGuardBypassButton')).toEqual([])
+      expect(guard.textContent).not.toContain('Kontynuuj w podglądzie')
+      expect(all('WarsawMap')).toEqual([])
     } finally {
       window.matchMedia = origMatchMedia
     }

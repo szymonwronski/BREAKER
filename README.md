@@ -23,7 +23,7 @@
 ## Why BREAKER
 
 - **Binders do not tick:** Statutory crisis plans (*Siatka Bezpieczeństwa*) separate power, water, and telecoms into static tables. NIK audits and the 2024 Kłodzko/Nysa floods proved paper matrices go blind when faults compound and cold batteries die early.
-- **Hospitals fail silently:** `Szpital Praski` holds 240 min of diesel power, so power boards mark it safe. It still loses dialysis water at `T+65m` once `Pompownia Praga` exhausts its 18 min UPS.
+- **Hospitals fail silently:** `Szpital Praski` has its own diesel generator (~12–48 h of fuel, typically ~24 h + fuel deliveries per § 30 MZ; it outlasts the whole 4 h simulation window), so power boards mark it safe. Its dialysis station still stops at `T+65m`: reverse osmosis needs continuous water pressure, and once `Pompownia Praga` exhausts its 18 min UPS, the small sterile post-RO buffer lasts 47 min.
 - **Schematics never touch the cloud:** Utility feeder and pipe graphs are classified. BREAKER runs on-premise inside municipal and county crisis centers (`MCZK` / `PCZK`), syncing only opaque 28-byte deltas.
 
 ---
@@ -86,7 +86,7 @@ One click dispatches `56 B` (`2 x 28 B`), locking rescued subgraphs to cyan, cle
   </tr>
 </table>
 
-### 6. Ready for All 380 Counties (`PCZK Kłodzko` Preset)
+### 6. Ready for All 380 Crisis Centers: 314 `PCZK` + 66 `MCZK` (`PCZK Kłodzko` Preset)
 Drop any local GIS/JSON graph into `/hq` offline, or switch in one click to the built-in 8-node `PCZK Kłodzko / Nysa` flood topology.
 
 <img src="docs/screenshots/klodzko-preset.png" alt="Built-in PCZK Klodzko 8-node flood topology cascade" width="100%" />
