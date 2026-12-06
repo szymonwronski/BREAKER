@@ -59,7 +59,7 @@ breaker/
 ├── contracts/                  # LOCKED shared contracts (schema, api, 28 B wireCodec, sampleData) — import via contracts/index.ts
 ├── public/
 │   ├── warsaw.geojson          # Bundled offline OSM-derived basemap (~58 KB: Vistula, districts, bridges, arterials)
-│   └── favicon.svg             # Source for vite-plugin-pwa generated icons
+│   └── icons/                  # App icons from design/assets/app-icons (favicon, PWA)
 ├── scripts/
 │   ├── spike.ts                # Algorithm spike benchmark (bun run spike)
 │   └── build-warsaw-geojson.ts # Dev-time-only OSM -> warsaw.geojson generator
