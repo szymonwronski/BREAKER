@@ -252,7 +252,7 @@ function statusSummaryFor(params: {
     return `Konflikt · ${reconciled.dispute.pessimisticBufferMinutes} | ${reconciled.dispute.optimisticBufferMinutes}m`
   }
   if (target) {
-    return `Cel interwencji · ETA ${target.etaMinutes}m`
+    return target.etaMinutes <= scrub ? 'Cel interwencji · na miejscu' : `Cel interwencji · ETA ${target.etaMinutes - scrub}m`
   }
   if (f && isRoot(f)) {
     return `Awaria · ${formatCountdown(0)}`
@@ -580,7 +580,9 @@ function tagFor(t: TagInput): TagView | null {
     )
   }
   if (t.target) {
-    return make(countdown(`ETA ${t.target.etaMinutes}m`, 'rescue'), main ? { text: assetShortLabel(t.target.assetName) } : null)
+    // The ETA counts down with the timeline playhead; from the ETA on, the asset is on site.
+    const etaText = t.target.etaMinutes <= scrub ? 'NA MIEJSCU' : `ETA ${t.target.etaMinutes - scrub}m`
+    return make(countdown(etaText, 'rescue'), main ? { text: assetShortLabel(t.target.assetName) } : null)
   }
   if (f && isRoot(f)) {
     const countText = scrub > 0 ? 'AWARIA' : formatCountdown(0)

@@ -351,6 +351,16 @@ describe('HQ·5 dispatched (step 8)', () => {
     const badges = all('DispatchedBadge')
     expect(badges.map((b) => b.textContent)).toEqual(['[ AGREGAT #1 W DRODZE · ETA 14m ]', '[ AGREGAT #2 W DRODZE · ETA 19m ]'])
     expect(badges.every((b) => b.dataset.state === 'en-route')).toBe(true)
+
+    // The ETA counts down with the timeline; past its ETA the asset is on site.
+    act(() => useUiStore.getState().setScrubberMinute(10))
+    expect(all('DispatchedBadge').map((b) => b.textContent)).toEqual(['[ AGREGAT #1 W DRODZE · ETA 4m ]', '[ AGREGAT #2 W DRODZE · ETA 9m ]'])
+    act(() => useUiStore.getState().setScrubberMinute(15))
+    expect(all('DispatchedBadge').map((b) => [b.textContent, b.dataset.state])).toEqual([
+      ['[ AGREGAT #1 NA MIEJSCU ]', 'on-site'],
+      ['[ AGREGAT #2 W DRODZE · ETA 4m ]', 'en-route'],
+    ])
+    act(() => useUiStore.getState().setScrubberMinute(0))
     expect(all('SimulateInterventionButton')).toEqual([])
     expect(one('NoFurtherActions').textContent).toBe('Brak dalszych działań — zasoby zadysponowane')
     expect(one('CommsHorizon').dataset.state).toBe('rescued')

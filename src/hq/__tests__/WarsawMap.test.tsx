@@ -200,6 +200,17 @@ describe('step 7 · hq-3 intervention plan preview', () => {
     expect(kpi.textContent).toContain('Redukcja')
   })
 
+  test('the target ETA counts down with the timeline and reads on site once reached', () => {
+    const root = renderStep(7)
+    rtl.act(() => useUiStore.getState().setScrubberMinute(10))
+    expect(tagOf(root, 'pompownia-praga')?.textContent).toContain('ETA 4m')
+    expect(tagOf(root, 'pompownia-praga')?.textContent).not.toContain('ETA 14m')
+    rtl.act(() => useUiStore.getState().setScrubberMinute(20))
+    expect(tagOf(root, 'pompownia-praga')?.textContent).toContain('NA MIEJSCU')
+    rtl.act(() => useUiStore.getState().setScrubberMinute(0))
+    expect(tagOf(root, 'pompownia-praga')?.textContent).toContain('ETA 14m')
+  })
+
   test('leaving the plan card or closing the plan drops the preview back to the forecast', () => {
     const root = renderStep(7)
     rtl.act(() => {

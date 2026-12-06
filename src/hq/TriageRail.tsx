@@ -124,14 +124,21 @@ function assetShortName(placement: InterventionPlacement): string {
   return number ? `${kind} ${number}` : kind
 }
 
+/** The ETA counts down with the timeline playhead; from the ETA on, the asset is on site. */
 function DispatchedBadge({ placement }: { placement: InterventionPlacement }) {
+  const scrubberMinute = useUiStore((s) => s.scrubberMinute)
+  const etaLeft = placement.etaMinutes - scrubberMinute
+  const onSite = etaLeft <= 0
   return (
     <span
       data-component="DispatchedBadge"
-      data-state="en-route"
+      data-state={onSite ? 'on-site' : 'en-route'}
       className="inline-flex items-center gap-2 self-start border border-rescue px-2 py-[3px] font-mono text-[12px] leading-4 text-rescue"
     >
-      <PixelIcon name="gen" size={12} />[ {assetShortName(placement)} W DRODZE · ETA {placement.etaMinutes}m ]
+      <PixelIcon name="gen" size={12} />
+      {onSite
+        ? `[ ${assetShortName(placement)} NA MIEJSCU ]`
+        : `[ ${assetShortName(placement)} W DRODZE · ETA ${etaLeft}m ]`}
     </span>
   )
 }

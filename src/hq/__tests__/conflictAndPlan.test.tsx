@@ -189,6 +189,16 @@ describe('InterventionPlan (HQ · 3)', () => {
     expect(rows.length).toBe(seen.current!.optimalPlan.placements.length)
     expect(rows.length).toBeGreaterThan(0)
     expect(rows[0]!.textContent).toMatch(/ETA \d+m · LIMIT \d+m · MARŻA \+\d+m/)
+
+    // ETA and limit count down with the timeline; the margin stays.
+    const first = seen.current!.optimalPlan.placements[0]!
+    const limit = first.etaMinutes + first.arrivalMarginMinutes
+    const marginText = `MARŻA +${first.arrivalMarginMinutes}m`
+    rtl.act(() => useUiStore.getState().setScrubberMinute(first.etaMinutes - 4))
+    expect(rows[0]!.textContent).toContain(`ETA 4m · LIMIT ${limit - first.etaMinutes + 4}m · ${marginText}`)
+    rtl.act(() => useUiStore.getState().setScrubberMinute(first.etaMinutes))
+    expect(rows[0]!.textContent).toContain(`NA MIEJSCU · LIMIT ${first.arrivalMarginMinutes}m · ${marginText}`)
+    rtl.act(() => useUiStore.getState().setScrubberMinute(0))
     expect(root.querySelector('[data-component="DispatchButton"]')?.textContent).toContain(`[ ${rows.length * 28} B ]`)
   })
 

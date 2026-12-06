@@ -40,9 +40,13 @@ export function SimulateInterventionButton({ onOpen }: { onOpen: () => void }) {
 
 function AssignmentRow({ placement }: { placement: InterventionPlacement }) {
   const { instance } = useBreakerSync()
+  const scrubberMinute = useUiStore((s) => s.scrubberMinute)
   const node = instance.nodes.find((n) => n.id === placement.targetNodeId)
   const kind = node ? shapeKindFor(node.silhouette) : null
-  const limit = placement.etaMinutes + placement.arrivalMarginMinutes
+  // ETA and limit count down with the timeline playhead; the margin between them does not change.
+  const eta = Math.max(0, placement.etaMinutes - scrubberMinute)
+  const limit = Math.max(0, placement.etaMinutes + placement.arrivalMarginMinutes - scrubberMinute)
+  const onSite = placement.etaMinutes <= scrubberMinute
   const inReach = placement.arrivalMarginMinutes >= 0
   const { title, spec } = splitAssetName(placement.assetName)
   return (
@@ -61,12 +65,12 @@ function AssignmentRow({ placement }: { placement: InterventionPlacement }) {
       </div>
       <Runway
         minutes={limit}
-        marginFrom={placement.etaMinutes}
+        marginFrom={eta}
         variant="rescue"
-        label={`ETA ${placement.etaMinutes} min, limit ${limit} min`}
+        label={onSite ? `Na miejscu, limit ${limit} min` : `ETA ${eta} min, limit ${limit} min`}
       />
       <span className="brk-mono text-xs leading-4 text-text-2">
-        ETA {placement.etaMinutes}m · LIMIT {limit}m ·{' '}
+        {onSite ? 'NA MIEJSCU' : `ETA ${eta}m`} · LIMIT {limit}m ·{' '}
         <span className={inReach ? 'text-rescue' : 'text-alert'}>
           MARŻA {placement.arrivalMarginMinutes >= 0 ? '+' : '-'}
           {Math.abs(placement.arrivalMarginMinutes)}m
