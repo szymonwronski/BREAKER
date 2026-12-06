@@ -14,6 +14,12 @@
      * Clause failure minute: if `t_upstream(c) < ∞`, then `t_clause(c) = t_upstream(c) + effectiveBuffer(node, c.resource)`.
    * Node failure minute: `t_fail(node) = min_{c in node.dependencies} t_clause(c)` (or `0` if `effectiveStatus === 'DOWN'` without active timely intervention).
    * `degradesAtMinute`: earliest `t_upstream(c) < ∞` across clauses (marks transition from `UP` green to `BACKUP` ticking amber).
+   * `effectiveBuffer(node, c.resource)` is the field-reported buffer only when the report carries one (`BACKUP` / `CRITICAL`, which also caps the node at that minute); an `UP` report carries **no** buffer, so `UP / 0m` and `UP / 360m` both keep the catalog `localBufferMinutes`. A `DOWN` report is `t_fail = 0` unless an asset restores it.
+   * **Placed assets (one model for the map, the scrubber and the solver — `src/engine/failModel.ts`):** an asset of the bottleneck resource arriving at `eta` on a node that would fail at `t`:
+     * `eta <= t` (on time): `t_fail' = t + addedBufferMinutes`.
+     * `eta > t` (late): the node is **out on `[t, eta)`** (drawn `DOWN` on the scrubber), restored at `eta`, and runs on the asset until `min(eta + addedBufferMinutes, other clauses)`. A dependent rides through the gap only if `eta - t <= ` its own buffer for that resource; otherwise it fails at `t + buffer`.
+     * Assets of a resource the node does not need are ignored. A node is lost iff its final `t_fail <= horizonMinutes`; `simulateCascade` and `findOptimalIntervention` agree on every node (differential fuzz test over 1 500 random DAGs in `src/engine/__tests__/cascade.test.ts`).
+   * Dependency graphs must be acyclic: `validateAdministrativeInstance` rejects cycles at import, so the fixed-point evaluation is the unique least solution and is order-independent.
 2. **Physical Intervention & ETA Feasibility (`src/engine/solver.ts`):**
    * An `EmergencyAsset` providing `R` with `addedBufferMinutes` and `etaMinutes` can only target node `N` if:
      1. `R === 'POWER' ? N.canReceiveMobileGenerator : N.canReceiveWaterTanker` is `true`, AND
@@ -23,13 +29,17 @@
    * Events per `nodeNumericId` form a causal DAG via `parentHash -> crc32`.
    * Let `L` be the set of causal leaf events (events whose `crc32` is not referenced as `parentHash` by any known event on the same node).
    * If `|L| === 1`: node state is `L[0]`, `dispute = null`.
-   * If `|L| >= 2`: node has an **Unresolved Parallel Conflict** (`dispute != null`). Effective status is `argmax_{e in L} STATUS_SEVERITY[e.status]`, and effective buffer is `min_{e in L} e.bufferMinutes`.
+   * If `|L| >= 2`: node has an **Unresolved Parallel Conflict** (`dispute != null`). Effective status is `argmax_{e in L} STATUS_SEVERITY[e.status]`, and effective buffer is `min_{e in L, e.status != UP} e.bufferMinutes` (an `UP` leaf carries no buffer — its `0` would otherwise invent a T+0 failure; when every leaf is `UP` the plain min applies). Active requests are the union of every leaf's request set.
    * Clicking **Resolve Conflict** in `/hq` emits a new `CONFLICT_RESOLVE` event referencing the chosen state and advancing the causal head so all peers converge upon sync.
 4. **Static Paper Plan vs. Live Field Reality Drift (`useBreakerSync` / `/hq` UI — Zero Contract Edits):**
    * To prove visually why static municipal PDF binders fail under compound degraded reality, `/hq` contrasts each threatened node's live `failsAtMinute` against:
      1. **Siloed Single-Sector Assumption:** e.g., `Szpital Praski` power-only backup (`240 min` diesel) when blind to cross-sector water loss, AND
      2. **Catalog Baseline Forecast:** `simulateCascade` evaluated with *only* root `SUBSTATION_GPZ` faults at 100% nominal `localBufferMinutes` (ignoring field buffer drops like `Pompownia Praga` `18m -> 0m`).
    * Whenever `liveFailsAtMinute < catalogFailsAtMinute`, `/hq` renders a crossed-out **`~~PLAN PDF: T+65m~~ → REALIA: T+47m (-18m DRIFT)`** badge on the Triage Rail card.
+5. **Request sets — several needs in one 28 B frame (`contracts/wireCodec.ts`):**
+   * A facility may need a generator **and** water **and** a crew at once. `STATUS_REPORT` / `RESOURCE_REQUEST` carry the most urgent need in `requestedResource` (priority `MOBILE_GENERATOR > DIESEL_FUEL > WATER_TANKER > REPAIR_CREW`) and, only for two or more needs, the full set as a bitmask in `payloadMeta` (bit `i` = `REQUESTABLE_RESOURCES[i]`).
+   * A single need keeps `payloadMeta = 0`, so those frames are byte-identical to earlier v1 frames. Readers ignore `payloadMeta` on other event types and when it has bits outside `0xF`. Each frame replaces the facility's whole set; `UP` clears it.
+   * The 19-char radio code carries only the primary need; `/field` warns about it when a frame has more (the QR code carries the full set).
 
 ---
 
