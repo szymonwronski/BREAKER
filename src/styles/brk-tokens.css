@@ -141,7 +141,7 @@
     animation: brk-dash-flow 0.9s linear infinite;
   }
   .brk-edge-flow-downstream {
-    stroke-dasharray: 8 6;
+    stroke-dasharray: 10 6;
     animation: brk-dash-flow 1.35s linear infinite;
   }
   .brk-edge-flow-rescue {

@@ -215,12 +215,12 @@ describe('map model across the DEMO.md steps', () => {
     const m = modelAt(3)
     expect(m.state).toBe('scrubbed')
     expect(m.blackoutHatch).toBe(true)
-    expect(node(m, 'pompownia-praga')).toMatchObject({ state: 'down', tag: { countdown: { text: 'T+18m' }, line: { text: 'padł' } } })
-    expect(node(m, 'szpital-praski-dializy').tag?.line?.text).toBe('padł · brak wody')
-    expect(node(m, 'lte-praga-centralna').tag?.line?.text).toBe('padł · zanik GSM')
+    expect(node(m, 'pompownia-praga')).toMatchObject({ state: 'down', tag: { countdown: { text: 'AWARIA', tone: 'alert' }, line: { text: 'od 18:18' } } })
+    expect(node(m, 'szpital-praski-dializy').tag).toMatchObject({ countdown: { text: 'AWARIA', tone: 'alert' }, line: { text: 'od 19:05 · brak wody' } })
+    expect(node(m, 'lte-praga-centralna').tag).toMatchObject({ countdown: { text: 'AWARIA', tone: 'alert' }, line: { text: 'od 19:22 · zanik GSM' } })
     expect(node(m, 'schron-sp50-praga').tag?.countdown?.text).toBe('za 18m')
     expect(node(m, 'szpital-kopernika').tag?.countdown?.text).toBe('za 23m')
-    expect(node(m, 'gpz-praga-polnoc').tag?.line?.text).toBe('awaria')
+    expect(node(m, 'gpz-praga-polnoc').tag).toMatchObject({ countdown: { text: 'AWARIA', tone: 'alert' }, line: { text: 'od 18:00' } })
     expect(node(m, 'szpital-praski-dializy').ring).toEqual({ innerMinutes: 150, outerMinutes: 0, variant: 'alert' })
   })
 
@@ -288,7 +288,10 @@ describe('map model across the DEMO.md steps', () => {
     const m = modelAt(9)
     expect(m.state).toBe('scrubbed')
     for (const id of ['przychodnia-jagiellonska', 'schron-sp50-praga']) {
-      expect(node(m, id)).toMatchObject({ state: 'down', tag: { line: { text: 'padł' } } })
+      const fallen = node(m, id)
+      expect(fallen.state).toBe('down')
+      expect(fallen.tag?.countdown).toEqual({ text: 'AWARIA', tone: 'alert', faded: false })
+      expect(fallen.tag?.line?.text).toMatch(/^od \d\d:\d\d$/)
       expect(edge(m, 'gpz-praga-polnoc', id)?.state).toBe('active')
       expect(edge(m, 'pompownia-praga', id)).toBeUndefined()
     }

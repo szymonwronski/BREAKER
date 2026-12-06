@@ -212,24 +212,24 @@ function LinkStatus() {
     textTone = 'text-alert'
     dotTone = 'bg-alert'
     title = 'Symulowany brak sieci — kliknij aby wznowić synchronizację'
-  } else if (relayState === 'OPEN') {
-    dataState = 'live'
-    label = 'ONLINE · SYNC'
-    textTone = 'text-rescue'
-    dotTone = 'bg-rescue'
-    title = 'Połączenie live z relayem WebSocket aktywne'
   } else if (relayState === 'CONNECTING' || relayState === 'BACKOFF') {
     dataState = 'connecting'
     label = 'ŁĄCZENIE...'
     textTone = 'text-text-3'
     dotTone = 'bg-text-3'
     title = 'Trwa łączenie z relayem synchronizacji...'
+  } else if (relayState === 'OPEN') {
+    dataState = 'live'
+    label = 'ONLINE'
+    textTone = 'text-text'
+    dotTone = 'bg-rescue'
+    title = 'Online — synchronizacja live z relayem WebSocket aktywna'
   } else {
     dataState = 'local'
-    label = 'ONLINE · LOKALNIE'
+    label = 'ONLINE'
     textTone = 'text-text'
     dotTone = 'bg-text'
-    title = 'Tryb lokalny (karty tej przeglądarki). Połącz relay dla synchronizacji między urządzeniami.'
+    title = 'Online — tryb lokalny (karty tej przeglądarki). Połącz ?room= lub ?relay= dla synchronizacji między urządzeniami.'
   }
 
   return (

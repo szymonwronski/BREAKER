@@ -146,7 +146,8 @@ describe('step 3 · hq-5 scrubbed to T+90', () => {
     expect(map(root).dataset.state).toBe('scrubbed')
     expect(q(root, '[data-component="BlackoutHatch"]')).toHaveLength(1)
     expect(marker(root, 'pompownia-praga').dataset.state).toBe('down')
-    expect(tagOf(root, 'pompownia-praga')?.textContent).toContain('padł')
+    expect(tagOf(root, 'pompownia-praga')?.textContent).toContain('AWARIA')
+    expect(tagOf(root, 'pompownia-praga')?.textContent).toContain('od 18:18')
     expect(tagOf(root, 'schron-sp50-praga')?.textContent).toContain('za 18m')
   })
 

@@ -547,6 +547,15 @@ interface TagInput {
   readonly scrub: number
 }
 
+/** Scenario T0 baseline (`18:00`, matching `FutureScrubber`). */
+const T0_MINUTES_OF_DAY = 18 * 60
+
+/** Wall-clock time at a scenario offset (`18:00` + `minute`), e.g. `19:05`. */
+export function formatClockAt(minute: number): string {
+  const total = (T0_MINUTES_OF_DAY + Math.max(0, Math.round(minute))) % (24 * 60)
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
+}
+
 /** What the node's resource loss means, as on the hq-1 / hq-5 tags. */
 function lossWord(node: InfrastructureNode, f: NodeCascadeForecast): string | null {
   if (node.type === 'TELECOM_LTE') return 'zanik GSM'
@@ -574,8 +583,14 @@ function tagFor(t: TagInput): TagView | null {
     return make(countdown(`ETA ${t.target.etaMinutes}m`, 'rescue'), main ? { text: assetShortLabel(t.target.assetName) } : null)
   }
   if (f && isRoot(f)) {
-    const line = t.planMode && !node.canReceiveMobileGenerator ? 'blokada agregatu' : scrub > 0 ? 'awaria' : `awaria${voltageSuffix(node)}`
-    return make(countdown(formatCountdown(0), 'alert', t.planMode), main ? { text: line } : null)
+    const countText = scrub > 0 ? 'AWARIA' : formatCountdown(0)
+    const line =
+      t.planMode && !node.canReceiveMobileGenerator
+        ? 'blokada agregatu'
+        : scrub > 0
+          ? `od ${formatClockAt(0)}`
+          : `awaria${voltageSuffix(node)}`
+    return make(countdown(countText, 'alert', t.planMode), main ? { text: line } : null)
   }
   if (f && f.rescuedByIntervention && f.failsAtMinute === null) {
     if (!main) return nameOnly()
@@ -586,8 +601,9 @@ function tagFor(t: TagInput): TagView | null {
     const fails = f.failsAtMinute
     const loss = lossWord(node, f)
     if (scrub > 0 && fails <= scrub) {
-      const fell = { text: loss ? `padł · ${loss}` : 'padł' }
-      return main ? make(countdown(formatCountdown(fails), 'alert'), fell) : nameOnly(fell)
+      const since = `od ${formatClockAt(fails)}`
+      const fell = { text: loss ? `${since} · ${loss}` : since }
+      return make(countdown('AWARIA', 'alert'), fell)
     }
     const text = scrub > 0 ? `za ${fails - scrub}m` : formatCountdown(fails)
     if (!main) return make(countdown(text, 'alert'), null)

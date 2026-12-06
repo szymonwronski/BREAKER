@@ -205,22 +205,25 @@ export function FieldPage({
     outboxLabel = `OFFLINE · ${outboxCount}×${PACKET_BYTE_LENGTH} B`
     outboxTextTone = 'text-alert'
     outboxDotTone = 'bg-alert'
-  } else if (relayState === 'OPEN') {
-    outboxState = outboxCount > 0 ? 'queued' : 'live'
-    outboxLabel = outboxCount > 0 ? `ONLINE · ${outboxCount}×${PACKET_BYTE_LENGTH} B` : 'ONLINE · SYNC'
-    outboxTextTone = 'text-rescue'
-    outboxDotTone = 'bg-rescue'
+    outboxTitle = 'Symulowany brak sieci — raporty kolejkowane lokalnie jako pakiety 28 B'
   } else if (relayState === 'CONNECTING' || relayState === 'BACKOFF') {
     outboxState = 'connecting'
     outboxLabel = 'ŁĄCZENIE...'
     outboxTextTone = 'text-text-3'
     outboxDotTone = 'bg-text-3'
+    outboxTitle = 'Trwa łączenie z relayem synchronizacji...'
+  } else if (relayState === 'OPEN') {
+    outboxState = outboxCount > 0 ? 'queued' : 'live'
+    outboxLabel = outboxCount > 0 ? `ONLINE · ${outboxCount}×${PACKET_BYTE_LENGTH} B` : 'ONLINE'
+    outboxTextTone = 'text-text'
+    outboxDotTone = 'bg-rescue'
+    outboxTitle = 'Online — synchronizacja live z relayem WebSocket aktywna'
   } else {
     outboxState = outboxCount > 0 ? 'queued' : 'local'
-    outboxLabel = outboxCount > 0 ? `ONLINE · ${outboxCount}×${PACKET_BYTE_LENGTH} B` : 'ONLINE · LOKALNIE'
+    outboxLabel = outboxCount > 0 ? `ONLINE · ${outboxCount}×${PACKET_BYTE_LENGTH} B` : 'ONLINE'
     outboxTextTone = 'text-text-2'
     outboxDotTone = 'bg-text'
-    outboxTitle = 'Tryb lokalny (karty tej przeglądarki). Połącz relay dla synchronizacji między urządzeniami.'
+    outboxTitle = 'Online — tryb lokalny (karty tej przeglądarki). Połącz ?room= lub ?relay= dla synchronizacji między urządzeniami.'
   }
 
   return (
