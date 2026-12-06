@@ -1,0 +1,12 @@
+FROM oven/bun:1-alpine
+
+WORKDIR /app
+
+COPY package.json bun.lock tsconfig*.json ./
+COPY contracts ./contracts
+COPY server ./server
+
+ENV PORT=8787
+EXPOSE 8787
+
+CMD ["bun", "run", "server/relay.ts"]

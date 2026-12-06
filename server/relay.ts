@@ -19,7 +19,20 @@ import type {
   RelayServerMessage,
 } from '../contracts/index.ts';
 
-const RELAY_TOPIC = 'breaker-28b-deltas';
+const RELAY_TOPIC_PREFIX = 'breaker-28b-deltas';
+
+export const DEFAULT_RELAY_ROOM = 'default';
+const ROOM_PATTERN = /^[a-zA-Z0-9_-]{1,32}$/;
+
+/** Sanitizes an untrusted `?room=` query parameter to `[a-zA-Z0-9_-]{1,32}`, defaulting to `'default'`. */
+export function sanitizeRoom(raw: string | null | undefined): string {
+  const trimmed = raw?.trim() ?? '';
+  return ROOM_PATTERN.test(trimmed) ? trimmed : DEFAULT_RELAY_ROOM;
+}
+
+function roomTopic(room: string): string {
+  return `${RELAY_TOPIC_PREFIX}:${room}`;
+}
 
 const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -30,6 +43,7 @@ const CORS_HEADERS: Record<string, string> = {
 interface RelaySocketData {
   clientId: string;
   role: 'HQ' | 'FIELD';
+  room: string;
 }
 
 interface StoredEventRow {
@@ -140,31 +154,72 @@ export function createRelayServer(
     db.run('PRAGMA journal_mode = WAL;');
   }
   db.run(`
-    CREATE TABLE IF NOT EXISTS events (
-      event_id TEXT PRIMARY KEY,
+    CREATE TABLE IF NOT EXISTS events_v2 (
+      room TEXT NOT NULL DEFAULT 'default',
+      event_id TEXT NOT NULL,
       raw_bytes BLOB NOT NULL,
-      created_at INTEGER NOT NULL
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (room, event_id)
     );
   `);
 
-  const selectAllStmt = db.query<StoredEventRow, []>(
-    'SELECT event_id, raw_bytes FROM events ORDER BY created_at ASC, rowid ASC'
-  );
-  const insertIgnoreStmt = db.query<null, [string, Uint8Array, number]>(
-    'INSERT OR IGNORE INTO events (event_id, raw_bytes, created_at) VALUES (?, ?, ?)'
-  );
-  const countStmt = db.query<CountRow, []>(
-    'SELECT COUNT(*) AS count FROM events'
-  );
-  const clearStmt = db.query<null, []>('DELETE FROM events');
+  const legacyTable = db
+    .query<{ name: string }, []>(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'events'"
+    )
+    .get();
+  if (legacyTable) {
+    const legacyCols = db
+      .query<{ name: string }, []>('PRAGMA table_info(events)')
+      .all()
+      .map((col) => col.name);
+    if (
+      legacyCols.includes('event_id') &&
+      legacyCols.includes('raw_bytes') &&
+      legacyCols.includes('created_at')
+    ) {
+      const hasRoomCol = legacyCols.includes('room');
+      db.run(
+        hasRoomCol
+          ? `INSERT OR IGNORE INTO events_v2 (room, event_id, raw_bytes, created_at)
+             SELECT COALESCE(NULLIF(room, ''), 'default'), event_id, raw_bytes, created_at FROM events`
+          : `INSERT OR IGNORE INTO events_v2 (room, event_id, raw_bytes, created_at)
+             SELECT 'default', event_id, raw_bytes, created_at FROM events`
+      );
+      db.run('DROP TABLE events');
+    }
+  }
 
-  const getTotalStoredEvents = (): number => countStmt.get()?.count ?? 0;
+  const selectAllByRoomStmt = db.query<StoredEventRow, [string]>(
+    'SELECT event_id, raw_bytes FROM events_v2 WHERE room = ? ORDER BY created_at ASC, rowid ASC'
+  );
+  const insertIgnoreStmt = db.query<null, [string, string, Uint8Array, number]>(
+    'INSERT OR IGNORE INTO events_v2 (room, event_id, raw_bytes, created_at) VALUES (?, ?, ?, ?)'
+  );
+  const countByRoomStmt = db.query<CountRow, [string]>(
+    'SELECT COUNT(*) AS count FROM events_v2 WHERE room = ?'
+  );
+  const clearRoomStmt = db.query<null, [string]>(
+    'DELETE FROM events_v2 WHERE room = ?'
+  );
+
+  const getTotalStoredEvents = (room: string): number =>
+    countByRoomStmt.get(room)?.count ?? 0;
 
   const insertBatchTx = db.transaction(
-    (entries: readonly { eventId: string; frame: Uint8Array }[], nowMs: number) => {
+    (
+      room: string,
+      entries: readonly { eventId: string; frame: Uint8Array }[],
+      nowMs: number
+    ) => {
       const newlyInserted: Uint8Array[] = [];
       for (const entry of entries) {
-        const result = insertIgnoreStmt.run(entry.eventId, entry.frame, nowMs);
+        const result = insertIgnoreStmt.run(
+          room,
+          entry.eventId,
+          entry.frame,
+          nowMs
+        );
         if (result.changes > 0) {
           newlyInserted.push(entry.frame);
         }
@@ -182,9 +237,12 @@ export function createRelayServer(
         return new Response(null, { status: 204, headers: CORS_HEADERS });
       }
 
+      const url = new URL(req.url);
+      const room = sanitizeRoom(url.searchParams.get('room'));
+
       if (req.headers.get('upgrade')?.toLowerCase() === 'websocket') {
         const upgraded = srv.upgrade(req, {
-          data: { clientId: '', role: 'FIELD' },
+          data: { clientId: '', role: 'FIELD', room },
         });
         if (upgraded) {
           return undefined;
@@ -195,16 +253,15 @@ export function createRelayServer(
         });
       }
 
-      const url = new URL(req.url);
       if (req.method === 'GET' && url.pathname === '/health') {
         return jsonResponse({
           ok: true,
-          totalStoredEvents: getTotalStoredEvents(),
+          totalStoredEvents: getTotalStoredEvents(room),
         });
       }
 
       if (req.method === 'POST' && url.pathname === '/reset') {
-        clearStmt.run();
+        clearRoomStmt.run(room);
         return jsonResponse({
           ok: true,
           totalStoredEvents: 0,
@@ -215,10 +272,10 @@ export function createRelayServer(
     },
     websocket: {
       open(ws) {
-        ws.subscribe(RELAY_TOPIC);
+        ws.subscribe(roomTopic(ws.data.room));
       },
       close(ws) {
-        ws.unsubscribe(RELAY_TOPIC);
+        ws.unsubscribe(roomTopic(ws.data.room));
       },
       message(ws, raw) {
         const text =
@@ -235,6 +292,7 @@ export function createRelayServer(
         }
 
         const msg = parsed as RelayClientMessage;
+        const room = ws.data.room;
 
         if (msg.type === 'HELLO_SYNC') {
           if (typeof msg.clientId === 'string') {
@@ -248,7 +306,7 @@ export function createRelayServer(
             Array.isArray(msg.knownEventIds) ? msg.knownEventIds : []
           );
           const missingFrames: Uint8Array[] = [];
-          for (const row of selectAllStmt.all()) {
+          for (const row of selectAllByRoomStmt.all(room)) {
             if (!known.has(row.event_id)) {
               missingFrames.push(new Uint8Array(row.raw_bytes));
             }
@@ -269,7 +327,7 @@ export function createRelayServer(
             sendMessage(ws, {
               type: 'RELAY_ACK',
               acceptedEventIds: [],
-              totalStoredEvents: getTotalStoredEvents(),
+              totalStoredEvents: getTotalStoredEvents(room),
             });
           };
 
@@ -306,12 +364,12 @@ export function createRelayServer(
             ),
           }));
 
-          const newlyInserted = insertBatchTx(entries, Date.now());
+          const newlyInserted = insertBatchTx(room, entries, Date.now());
 
           sendMessage(ws, {
             type: 'RELAY_ACK',
             acceptedEventIds: decoded.map((ev) => ev.eventId),
-            totalStoredEvents: getTotalStoredEvents(),
+            totalStoredEvents: getTotalStoredEvents(room),
           });
 
           if (newlyInserted.length > 0) {
@@ -322,7 +380,7 @@ export function createRelayServer(
               byteLength: broadcastBytes.byteLength,
               eventCount: newlyInserted.length,
             };
-            ws.publish(RELAY_TOPIC, JSON.stringify(batchMsg));
+            ws.publish(roomTopic(room), JSON.stringify(batchMsg));
           }
         }
       },

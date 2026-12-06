@@ -16,7 +16,13 @@ const rtl = await import('@testing-library/react')
 const { useUiStore } = await import('../../store/useUiStore.ts')
 const { createMemoryStore, createMemoryBreakerSync } = await import('../memoryBreakerSync.ts')
 const { applyDemoUi, demoScenario, parseDemoStep } = await import('../demoScenario.ts')
-const { RELAY_SESSION_STORAGE_KEY, createBreakerSync, resolveRelayUrl, roleForPath } = await import('../createBreakerSync.ts')
+const {
+  RELAY_SESSION_STORAGE_KEY,
+  ROOM_SESSION_STORAGE_KEY,
+  createBreakerSync,
+  resolveRelayUrl,
+  roleForPath,
+} = await import('../createBreakerSync.ts')
 const { BreakerSyncProvider } = await import('../BreakerSyncProvider.tsx')
 const { useBreakerSync } = await import('../useBreakerSync.ts')
 const { buildMapModel } = await import('../../hq/map/mapModel.ts')
@@ -348,6 +354,7 @@ describe('provider and factory', () => {
 
   test('the factory picks the implementation from the URL', () => {
     sessionStorage.removeItem(RELAY_SESSION_STORAGE_KEY)
+    sessionStorage.removeItem(ROOM_SESSION_STORAGE_KEY)
     const at = (pathname: string, search = '') => createBreakerSync({ protocol: 'https:', hostname: 'localhost', pathname, search })
     expect(['/', '/hq', '/field', '/field/node/2', '/fieldwork'].map(roleForPath)).toEqual(['HQ', 'HQ', 'FIELD', 'FIELD', 'HQ'])
     expect(at('/hq').kind).toBe('dexie')
@@ -357,34 +364,68 @@ describe('provider and factory', () => {
     expect(useUiStore.getState().activeDrawer).toBe('CONFLICT')
   })
 
-  test('resolveRelayUrl respects priority order and persists ?relay=wss://... in sessionStorage', () => {
+  test('resolveRelayUrl respects ?room=, ?relay=, sessionStorage persistence, and safe VITE_RELAY_URL gating', () => {
     sessionStorage.removeItem(RELAY_SESSION_STORAGE_KEY)
+    sessionStorage.removeItem(ROOM_SESSION_STORAGE_KEY)
     const loc = (pathname: string, search = '') => ({ protocol: 'https:', hostname: 'breaker.local', pathname, search })
 
     // 1) Explicit option wins over everything
-    expect(resolveRelayUrl(loc('/hq', '?relay=wss://query.example'), { relayUrl: 'ws://explicit:8787' })).toBe('ws://explicit:8787')
-    expect(resolveRelayUrl(loc('/hq', '?relay=wss://query.example'), { relayUrl: null })).toBeNull()
+    expect(resolveRelayUrl(loc('/hq', '?relay=wss://query.example&room=bhl'), { relayUrl: 'ws://explicit:8787' })).toBe('ws://explicit:8787')
+    expect(resolveRelayUrl(loc('/hq', '?relay=wss://query.example&room=bhl'), { relayUrl: null })).toBeNull()
 
-    // 2) ?relay=wss://... persists in sessionStorage across /field -> /field/node/2 -> /hq
+    // 2) Public deployment safety: VITE_RELAY_URL is NEVER auto-connected without ?room= or ?relay=
+    expect(resolveRelayUrl(loc('/hq'), { envRelayUrl: 'wss://env-relay.example.com' })).toBeNull()
+    expect(resolveRelayUrl(loc('/field'), { envRelayUrl: 'wss://env-relay.example.com' })).toBeNull()
+
+    // 3) ?room=bhl + VITE_RELAY_URL connects to that room and persists across /field -> /field/node/2 -> /hq
+    expect(resolveRelayUrl(loc('/field', '?room=bhl'), { envRelayUrl: 'wss://env-relay.example.com' })).toBe(
+      'wss://env-relay.example.com/?room=bhl',
+    )
+    expect(sessionStorage.getItem(ROOM_SESSION_STORAGE_KEY)).toBe('bhl')
+    expect(resolveRelayUrl(loc('/field/node/2'), { envRelayUrl: 'wss://env-relay.example.com' })).toBe(
+      'wss://env-relay.example.com/?room=bhl',
+    )
+    expect(resolveRelayUrl(loc('/hq'), { envRelayUrl: 'wss://env-relay.example.com' })).toBe(
+      'wss://env-relay.example.com/?room=bhl',
+    )
+
+    // 4) ?room=0 / ?room=off clears sessionStorage and drops back to local mode
+    expect(resolveRelayUrl(loc('/hq', '?room=0'), { envRelayUrl: 'wss://env-relay.example.com' })).toBeNull()
+    expect(sessionStorage.getItem(ROOM_SESSION_STORAGE_KEY)).toBeNull()
+    resolveRelayUrl(loc('/hq', '?room=jury1'), { envRelayUrl: 'wss://env-relay.example.com' })
+    expect(resolveRelayUrl(loc('/hq', '?room=off'), { envRelayUrl: 'wss://env-relay.example.com' })).toBeNull()
+    expect(sessionStorage.getItem(ROOM_SESSION_STORAGE_KEY)).toBeNull()
+
+    // Invalid room values are ignored and do not connect
+    expect(resolveRelayUrl(loc('/hq', '?room=bad/room'), { envRelayUrl: 'wss://env-relay.example.com' })).toBeNull()
+    expect(resolveRelayUrl(loc('/hq', '?room=bhl'), { envRelayUrl: '' })).toBeNull()
+    sessionStorage.removeItem(ROOM_SESSION_STORAGE_KEY)
+
+    // 5) ?relay=wss://... persists in sessionStorage across /field -> /field/node/2 -> /hq
     expect(resolveRelayUrl(loc('/field', '?relay=wss://relay.example.com'))).toBe('wss://relay.example.com')
     expect(sessionStorage.getItem(RELAY_SESSION_STORAGE_KEY)).toBe('wss://relay.example.com')
     expect(resolveRelayUrl(loc('/field/node/2'))).toBe('wss://relay.example.com')
     expect(resolveRelayUrl(loc('/hq'))).toBe('wss://relay.example.com')
 
-    // 3) ?relay=0 / ?relay=off clears sessionStorage and disables relay
-    expect(resolveRelayUrl(loc('/hq', '?relay=0'))).toBeNull()
+    // 6) ?relay=wss://... combined with ?room=bhl appends ?room=bhl and keeps it across routes
+    expect(resolveRelayUrl(loc('/field', '?relay=wss://relay.example.com&room=bhl'))).toBe(
+      'wss://relay.example.com/?room=bhl',
+    )
+    expect(resolveRelayUrl(loc('/hq'))).toBe('wss://relay.example.com/?room=bhl')
+
+    // 7) ?relay=0 / ?relay=off clears sessionStorage (both relay and room) and disables relay
+    expect(resolveRelayUrl(loc('/hq', '?relay=0'), { envRelayUrl: 'wss://env-relay.example.com' })).toBeNull()
     expect(sessionStorage.getItem(RELAY_SESSION_STORAGE_KEY)).toBeNull()
+    expect(sessionStorage.getItem(ROOM_SESSION_STORAGE_KEY)).toBeNull()
     resolveRelayUrl(loc('/hq', '?relay=ws://temp.example:8787'))
     expect(resolveRelayUrl(loc('/hq', '?relay=off'))).toBeNull()
     expect(sessionStorage.getItem(RELAY_SESSION_STORAGE_KEY)).toBeNull()
 
-    // 4) ?relay=1 resolves defaultRelayUrl(location)
+    // 8) ?relay=1 resolves defaultRelayUrl(location) (with optional ?room=)
     expect(resolveRelayUrl(loc('/hq', '?relay=1'))).toBe('wss://breaker.local:8787')
+    expect(resolveRelayUrl(loc('/hq', '?relay=1&room=demo_1'))).toBe('wss://breaker.local:8787/?room=demo_1')
     sessionStorage.removeItem(RELAY_SESSION_STORAGE_KEY)
-
-    // 5) Env VITE_RELAY_URL fallback
-    expect(resolveRelayUrl(loc('/hq'), { envRelayUrl: 'wss://env-relay.example.com' })).toBe('wss://env-relay.example.com')
-    expect(resolveRelayUrl(loc('/hq'), { envRelayUrl: '' })).toBeNull()
+    sessionStorage.removeItem(ROOM_SESSION_STORAGE_KEY)
   })
 
   test('auto-recall of dispatched assets on grid repair without resurrecting on a new outage (and keeping crew hookup active)', async () => {

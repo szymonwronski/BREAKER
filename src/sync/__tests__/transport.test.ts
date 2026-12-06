@@ -25,6 +25,7 @@ import {
   defaultRelayUrl,
   openRouteDb,
   reconnectDelayMs,
+  relayEndpointUrl,
   relayHttpUrl,
   resetDemoEverywhere,
   routeDbName,
@@ -132,12 +133,64 @@ describe('helpers', () => {
     expect(await eventCount(hq)).toBe(0)
   })
 
-  test('relay URLs follow the page protocol', () => {
+  test('relay URLs follow the page protocol and preserve ?room= on HTTP endpoints', () => {
     expect(defaultRelayUrl({ protocol: 'http:', hostname: 'localhost' })).toBe('ws://localhost:8787')
     expect(defaultRelayUrl({ protocol: 'https:', hostname: '192.168.1.20' })).toBe('wss://192.168.1.20:8787')
     expect(defaultRelayUrl({ protocol: 'https:', hostname: 'hq.local' }, 9000)).toBe('wss://hq.local:9000')
     expect(relayHttpUrl('ws://127.0.0.1:8787')).toBe('http://127.0.0.1:8787')
     expect(relayHttpUrl('wss://hq.local:8787/')).toBe('https://hq.local:8787')
+    expect(relayEndpointUrl('ws://127.0.0.1:8787', '/reset')).toBe('http://127.0.0.1:8787/reset')
+    expect(relayEndpointUrl('wss://relay.example/?room=bhl', '/reset')).toBe('https://relay.example/reset?room=bhl')
+    expect(relayEndpointUrl('wss://relay.example?room=bhl', '/reset')).toBe('https://relay.example/reset?room=bhl')
+  })
+
+  test('resetDemoEverywhere sends POST /reset?room=... and only resets that room on a live relay', async () => {
+    const relay = startRelay()
+    const roomADb = namedDb('breaker-room-a')
+    const roomBDb = namedDb('breaker-room-b')
+    const clientA = manager({
+      db: roomADb,
+      role: 'FIELD',
+      relayUrl: `${relay.url}/?room=a`,
+      createBroadcastChannel: null,
+    })
+    const clientB = manager({
+      db: roomBDb,
+      role: 'FIELD',
+      relayUrl: `${relay.url}/?room=b`,
+      createBroadcastChannel: null,
+    })
+    await clientA.start()
+    await clientB.start()
+    await waitFor(() => clientA.getSnapshot().relayState === 'OPEN' && clientB.getSnapshot().relayState === 'OPEN')
+
+    await appendEvents([DEMO_EVENT_1_GPZ_DOWN], {}, roomADb)
+    await appendEvents([DEMO_EVENT_2A_PUMP_OPTIMISTIC], {}, roomBDb)
+    await clientA.flush()
+    await clientB.flush()
+    await waitFor(
+      async () =>
+        ((await (await fetch(`${relay.httpUrl}/health?room=a`)).json()) as { totalStoredEvents: number })
+          .totalStoredEvents === 1 &&
+        ((await (await fetch(`${relay.httpUrl}/health?room=b`)).json()) as { totalStoredEvents: number })
+          .totalStoredEvents === 1,
+    )
+
+    const result = await resetDemoEverywhere({
+      dbs: [roomADb],
+      relayUrl: `${relay.url}/?room=a`,
+    })
+    expect(result).toEqual({ relayReset: true })
+    expect(await eventCount(roomADb)).toBe(0)
+    expect(await eventCount(roomBDb)).toBe(1)
+    expect(await (await fetch(`${relay.httpUrl}/health?room=a`)).json()).toEqual({
+      ok: true,
+      totalStoredEvents: 0,
+    })
+    expect(await (await fetch(`${relay.httpUrl}/health?room=b`)).json()).toEqual({
+      ok: true,
+      totalStoredEvents: 1,
+    })
   })
 
   test('reconnect delay doubles from 0.5 s and caps at 10 s', () => {

@@ -69,6 +69,15 @@ export function relayHttpUrl(relayUrl: string): string {
   return relayUrl.replace(/^ws(s?):\/\//i, 'http$1://').replace(/\/+$/, '')
 }
 
+/** Builds a relay HTTP endpoint URL (e.g. `/reset`) while preserving query params like `?room=bhl`. */
+export function relayEndpointUrl(relayUrl: string, pathname: string): string {
+  const url = new URL(relayHttpUrl(relayUrl))
+  const cleanPath = pathname.startsWith('/') ? pathname : `/${pathname}`
+  const basePath = url.pathname.replace(/\/+$/, '')
+  url.pathname = `${basePath}${cleanPath}`
+  return url.toString()
+}
+
 /** Exponential reconnect delay: 0.5 s, 1 s, 2 s, … capped at 10 s. */
 export function reconnectDelayMs(attempt: number): number {
   const safe = Math.max(0, Math.floor(attempt))
@@ -128,7 +137,7 @@ export async function resetDemoEverywhere(options: ResetEverywhereOptions = {}):
   if (relayUrl === null) return { relayReset: false }
   try {
     const doFetch = options.fetch ?? fetch
-    const response = await doFetch(`${relayHttpUrl(relayUrl)}/reset`, { method: 'POST' })
+    const response = await doFetch(relayEndpointUrl(relayUrl, '/reset'), { method: 'POST' })
     return { relayReset: response.ok }
   } catch {
     return { relayReset: false }

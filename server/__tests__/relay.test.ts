@@ -16,7 +16,8 @@ import type {
   RelayClientMessage,
   RelayServerMessage,
 } from '../../contracts/index.ts';
-import { createRelayServer } from '../relay.ts';
+import { Database } from 'bun:sqlite';
+import { DEFAULT_RELAY_ROOM, createRelayServer, sanitizeRoom } from '../relay.ts';
 import type { RelayServerHandle } from '../relay.ts';
 
 function toBase64(bytes: Uint8Array): string {
@@ -426,5 +427,145 @@ describe('BREAKER On-Premise Relay — HTTP Endpoints, CORS & SQLite Persistence
         ...DEMO_SCENARIO_EVENTS,
       ]);
     }
+  });
+});
+
+describe('BREAKER On-Premise Relay — Room Isolation (?room=)', () => {
+  test('sanitizeRoom allows [a-zA-Z0-9_-]{1,32} and falls back to default on invalid input', () => {
+    expect(sanitizeRoom('bhl')).toBe('bhl');
+    expect(sanitizeRoom('room_A-2026')).toBe('room_A-2026');
+    expect(sanitizeRoom('  demo-1  ')).toBe('demo-1');
+    expect(sanitizeRoom(null)).toBe(DEFAULT_RELAY_ROOM);
+    expect(sanitizeRoom(undefined)).toBe(DEFAULT_RELAY_ROOM);
+    expect(sanitizeRoom('')).toBe(DEFAULT_RELAY_ROOM);
+    expect(sanitizeRoom('bad/room')).toBe(DEFAULT_RELAY_ROOM);
+    expect(sanitizeRoom('has space')).toBe(DEFAULT_RELAY_ROOM);
+    expect(sanitizeRoom('a'.repeat(33))).toBe(DEFAULT_RELAY_ROOM);
+  });
+
+  test('isolates broadcasts, HELLO_SYNC, dedup keys, /health and POST /reset between room=a and room=b', async () => {
+    const relay = spawnRelay();
+    const a1 = await openClient(`${relay.url}/?room=a`);
+    const a2 = await openClient(`${relay.url}/?room=a`);
+    const b1 = await openClient(`${relay.url}/?room=b`);
+
+    // 1) Push in room=a reaches a2, NEVER b1
+    a1.send(makePushMessage('crew-a', [DEMO_EVENT_1_GPZ_DOWN, DEMO_EVENT_2A_PUMP_OPTIMISTIC]));
+    expect(await a1.nextMessage()).toEqual({
+      type: 'RELAY_ACK',
+      acceptedEventIds: [
+        DEMO_EVENT_1_GPZ_DOWN.eventId,
+        DEMO_EVENT_2A_PUMP_OPTIMISTIC.eventId,
+      ],
+      totalStoredEvents: 2,
+    });
+    const broadcastA2 = await a2.nextMessage();
+    expect(broadcastA2.type).toBe('DELTA_BATCH');
+    if (broadcastA2.type === 'DELTA_BATCH') {
+      expect(broadcastA2.eventCount).toBe(2);
+    }
+    await b1.expectNoMessage(80);
+
+    // 2) HELLO_SYNC in room=b sees 0 events; room=a sees its 2 events
+    b1.send({ type: 'HELLO_SYNC', clientId: 'hq-b', role: 'HQ', knownEventIds: [] });
+    expect(await b1.nextMessage()).toEqual({
+      type: 'DELTA_BATCH',
+      packetsBase64: '',
+      byteLength: 0,
+      eventCount: 0,
+    });
+
+    // 3) Same eventId can be stored independently in room=b without colliding with room=a
+    b1.send(makePushMessage('crew-b', [DEMO_EVENT_1_GPZ_DOWN]));
+    expect(await b1.nextMessage()).toEqual({
+      type: 'RELAY_ACK',
+      acceptedEventIds: [DEMO_EVENT_1_GPZ_DOWN.eventId],
+      totalStoredEvents: 1,
+    });
+    await a1.expectNoMessage(80);
+    await a2.expectNoMessage(80);
+
+    // 4) /health reports per-room totals
+    expect(await (await fetch(`${relay.httpUrl}/health?room=a`)).json()).toEqual({
+      ok: true,
+      totalStoredEvents: 2,
+    });
+    expect(await (await fetch(`${relay.httpUrl}/health?room=b`)).json()).toEqual({
+      ok: true,
+      totalStoredEvents: 1,
+    });
+    expect(await (await fetch(`${relay.httpUrl}/health`)).json()).toEqual({
+      ok: true,
+      totalStoredEvents: 0,
+    });
+
+    // 5) POST /reset?room=a wipes ONLY room=a; room=b remains intact
+    const resetA = await fetch(`${relay.httpUrl}/reset?room=a`, { method: 'POST' });
+    expect(resetA.status).toBe(200);
+    expect(await resetA.json()).toEqual({ ok: true, totalStoredEvents: 0 });
+
+    a2.send({ type: 'HELLO_SYNC', clientId: 'hq-a', role: 'HQ', knownEventIds: [] });
+    expect(await a2.nextMessage()).toEqual({
+      type: 'DELTA_BATCH',
+      packetsBase64: '',
+      byteLength: 0,
+      eventCount: 0,
+    });
+
+    const bLate = await openClient(`${relay.url}/?room=b`);
+    bLate.send({ type: 'HELLO_SYNC', clientId: 'hq-b-late', role: 'HQ', knownEventIds: [] });
+    const batchB = await bLate.nextMessage();
+    expect(batchB.type).toBe('DELTA_BATCH');
+    if (batchB.type === 'DELTA_BATCH') {
+      expect(batchB.eventCount).toBe(1);
+      expect(decodeBatchFromBytes(fromBase64(batchB.packetsBase64))).toEqual([
+        DEMO_EVENT_1_GPZ_DOWN,
+      ]);
+    }
+  });
+
+  test('migrates legacy single-room events table into events_v2 under default room', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'breaker-legacy-'));
+    tempDirs.push(dir);
+    const dbFile = join(dir, 'relay.sqlite');
+
+    // Seed legacy schema without room column
+    const legacyDb = new Database(dbFile, { create: true });
+    legacyDb.run(`
+      CREATE TABLE events (
+        event_id TEXT PRIMARY KEY,
+        raw_bytes BLOB NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+    `);
+    legacyDb
+      .query('INSERT INTO events (event_id, raw_bytes, created_at) VALUES (?, ?, ?)')
+      .run(
+        DEMO_EVENT_1_GPZ_DOWN.eventId,
+        encodeBatchToBytes([DEMO_EVENT_1_GPZ_DOWN]),
+        Date.now()
+      );
+    legacyDb.close();
+
+    const relay = spawnRelay(dbFile);
+    const defaultClient = await openClient(relay.url);
+    defaultClient.send({ type: 'HELLO_SYNC', clientId: 'hq-default', role: 'HQ', knownEventIds: [] });
+    const defaultBatch = await defaultClient.nextMessage();
+    expect(defaultBatch.type).toBe('DELTA_BATCH');
+    if (defaultBatch.type === 'DELTA_BATCH') {
+      expect(defaultBatch.eventCount).toBe(1);
+      expect(decodeBatchFromBytes(fromBase64(defaultBatch.packetsBase64))).toEqual([
+        DEMO_EVENT_1_GPZ_DOWN,
+      ]);
+    }
+
+    const otherRoomClient = await openClient(`${relay.url}/?room=bhl`);
+    otherRoomClient.send({ type: 'HELLO_SYNC', clientId: 'hq-bhl', role: 'HQ', knownEventIds: [] });
+    expect(await otherRoomClient.nextMessage()).toEqual({
+      type: 'DELTA_BATCH',
+      packetsBase64: '',
+      byteLength: 0,
+      eventCount: 0,
+    });
   });
 });
