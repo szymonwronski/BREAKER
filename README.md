@@ -10,6 +10,8 @@
 
 `0.35 ms Cut-Set Solver` · `28 B CRC-32 Frames` · `4-Channel Air-Gap Sync` · `0 Cloud Calls`
 
+**[Launch Live App -> breaker-vert.vercel.app](https://breaker-vert.vercel.app/)**
+
 <br />
 
 <img src="docs/screenshots/step-7-plan.png" alt="BREAKER HQ Command Cockpit showing 58.7% cascade reduction preview over Warsaw" width="100%" />
@@ -17,6 +19,15 @@
 <sub><strong>HQ Command Cockpit (<code>/hq</code>):</strong> Optimal cut-set computed in <code>&lt;1 ms</code>. Two mobile generators on <code>Pompownia Praga</code> and <code>Węzeł LTE Praga</code> cut preventable cascade damage by <strong>58.7%</strong>, protect <strong>2 hospitals and 82,700 residents</strong>, and clear the GSM blackout.</sub>
 
 </div>
+
+---
+
+## Live App
+
+- **Launch BREAKER:** https://breaker-vert.vercel.app/
+- **HQ Command Cockpit (Desktop):** https://breaker-vert.vercel.app/hq
+- **Field Crew OLED Terminal (Mobile):** https://breaker-vert.vercel.app/field
+- **Try offline:** Load once, turn off Wi-Fi (or enable Airplane Mode), and press `F5` (`0` network calls). Append `?step=0` to `?step=9` to jump to any scenario step.
 
 ---
 
