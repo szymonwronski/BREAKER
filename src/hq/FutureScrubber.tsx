@@ -1,4 +1,5 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from 'react'
+import { CHAOS_BAR_ID } from '../field/ChaosToolbar.tsx'
 import { MAX_SCRUBBER_MINUTE, useUiStore } from '../store/useUiStore.ts'
 import { useBreakerSync } from '../sync/useBreakerSync.ts'
 import { threatShapeState } from './NodeInspector.tsx'
@@ -185,6 +186,7 @@ export function FutureScrubber() {
       <button
         type="button"
         aria-pressed={isChaosOpen}
+        aria-controls={CHAOS_BAR_ID}
         data-component="DemoScenariosToggle"
         data-state={isChaosOpen ? 'open' : 'closed'}
         onClick={toggleChaosOpen}

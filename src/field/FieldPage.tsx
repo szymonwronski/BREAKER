@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { PACKET_BYTE_LENGTH, type InterventionPlacement, type ZoneId } from '../../contracts/index.ts'
 import { useUiStore, type CrewActorId } from '../store/useUiStore.ts'
 import { useBreakerSync } from '../sync/useBreakerSync.ts'
-import { Brackets, PixelIcon, Shape, StatusBadge, cx, facilityDisplayName, shapeKindFor } from '../ui/index.ts'
+import { Brackets, PixelIcon, Shape, StatusBadge, cx, facilityDisplayName, shapeKindFor, useDismiss } from '../ui/index.ts'
 import { ChaosToolbar } from './ChaosToolbar.tsx'
 import { MissionBanner, PinnedMissionStrip } from './MissionBanner.tsx'
 import { QrOutboxModal } from './QrOutboxModal.tsx'
@@ -77,6 +77,9 @@ export function FieldPage({
     return 'list'
   })
   const [crewMenuOpen, setCrewMenuOpen] = useState(initialCrewMenuOpen)
+  const crewButtonRef = useRef<HTMLButtonElement>(null)
+  const crewMenuRef = useRef<HTMLDivElement>(null)
+  useDismiss(crewMenuOpen, { inside: [crewButtonRef, crewMenuRef], onDismiss: () => setCrewMenuOpen(false) })
   const [confirmedMissions, setConfirmedMissions] = useState<readonly string[]>([])
   const [hookupBanner, setHookupBanner] = useState<string | null>(null)
 
@@ -212,6 +215,7 @@ export function FieldPage({
           className="flex h-16 flex-none items-center justify-between gap-2 border-b border-line px-3.5"
         >
           <button
+            ref={crewButtonRef}
             type="button"
             aria-haspopup="listbox"
             aria-expanded={crewMenuOpen}
@@ -457,6 +461,7 @@ export function FieldPage({
               className="absolute inset-x-0 top-16 bottom-0 z-20 bg-(--brk-scrim)"
             />
             <Brackets
+              ref={crewMenuRef}
               tone="text"
               component="CrewSwitcherMenu"
               state="open"
