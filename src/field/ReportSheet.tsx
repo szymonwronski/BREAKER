@@ -172,7 +172,7 @@ export function ReportSheet({ node, onBack, onOpenOutbox }: ReportSheetProps) {
             data-component="BackupStatusButton"
             data-state={isBackup ? 'selected' : 'default'}
             onClick={() => {
-              void handleStatus('BACKUP', overriddenBuffer ?? 30)
+              void handleStatus('BACKUP', isBackup && overriddenBuffer !== null && overriddenBuffer > 0 ? overriddenBuffer : 30)
             }}
             className="brk-tag flex h-12 min-w-0 flex-1 cursor-pointer items-center gap-3 border-0 bg-transparent px-2 text-left text-[15px] font-medium whitespace-nowrap text-text"
           >

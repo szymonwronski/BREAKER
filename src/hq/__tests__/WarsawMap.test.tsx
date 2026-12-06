@@ -19,7 +19,7 @@ const { WarsawMap } = await import('../WarsawMap.tsx')
 const BASEMAP = parseWarsawBasemap(readFileSync(resolve(import.meta.dir, '../../../public/warsaw.geojson'), 'utf8'))
 
 /** Any request the map makes is a failure: the seeded topology draws the plate offline. */
-const fetchSpy = mock((..._args: unknown[]) => Promise.reject(new Error('network request from WarsawMap')))
+const fetchSpy = mock(() => Promise.reject(new Error('network request from WarsawMap')))
 const realFetch = globalThis.fetch
 
 beforeEach(() => {

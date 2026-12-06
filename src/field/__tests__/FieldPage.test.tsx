@@ -572,6 +572,7 @@ describe('Polish: several needs, stable zone switch, light-dismiss popovers', ()
     })
     last = store.getSnapshot().events.at(-1)!
     expect(last.status).toBe('BACKUP')
+    expect(last.bufferMinutes).toBe(30)
     expect(decodeRequestSet(last)).toEqual(['MOBILE_GENERATOR', 'DIESEL_FUEL'])
 
     await rtl.act(async () => {
@@ -641,6 +642,27 @@ describe('Polish: several needs, stable zone switch, light-dismiss popovers', ()
     expect(bar()).toBeTruthy()
     rtl.fireEvent.keyDown(window, { key: 'Escape' })
     expect(bar()).toBeNull()
+  })
+
+  test('ChaosToolbar 2× GPZ preset does not throw on non-Warsaw topologies (e.g. PCZK Kłodzko)', async () => {
+    const { KLODZKO_PCZK_PRESET } = await import('../../hq/klodzkoPreset.ts')
+    const impl = createMemoryBreakerSync({ role: 'HQ' })
+    const imported = await impl.store.actions.importTopologyJson(JSON.stringify(KLODZKO_PCZK_PRESET))
+    expect(imported.ok).toBe(true)
+
+    const { container } = rtl.render(
+      <BreakerSyncProvider implementation={impl}>
+        <ChaosToolbar defaultOpen />
+      </BreakerSyncProvider>,
+    )
+
+    await rtl.act(async () => {
+      rtl.fireEvent.click(container.querySelector('[data-component="ChaosTriggerCompoundGpz"]')!)
+    })
+    const events = impl.store.getSnapshot().events
+    expect(events).toHaveLength(1)
+    expect(events[0]?.nodeNumericId).toBe(1) // gpz-klodzko
+    expect(events[0]?.status).toBe('DOWN')
   })
 })
 

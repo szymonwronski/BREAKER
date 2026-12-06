@@ -32,7 +32,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
  * Toggles with Shift+C or `[ SCENARIUSZE DEMO ]`; Shift+R triggers deterministic `<50 ms` reset.
  */
 export function ChaosToolbar({ defaultOpen = false, className }: ChaosToolbarProps) {
-  const { telemetry, actions } = useBreakerSync()
+  const { instance, telemetry, actions } = useBreakerSync()
   const open = useUiStore((s) => s.isChaosOpen)
   const setOpen = useUiStore((s) => s.setIsChaosOpen)
   const toggleOpen = useUiStore((s) => s.toggleChaosOpen)
@@ -56,15 +56,30 @@ export function ChaosToolbar({ defaultOpen = false, className }: ChaosToolbarPro
   }, [])
 
   const triggerCompoundGpzFault = useCallback(async () => {
-    await actions.ingestEvents([DEMO_EVENT_1_GPZ_DOWN], 'LOCAL_ORIGIN')
-    await actions.reportNodeStatus({
-      nodeId: 'gpz-zeran',
-      status: 'DOWN',
-      bufferMinutes: 0,
-      requestedResource: 'REPAIR_CREW',
-      actorId: 101,
-    })
-  }, [actions])
+    const hasZeran = instance.nodes.some((n) => n.id === 'gpz-zeran')
+    if (hasZeran) {
+      await actions.ingestEvents([DEMO_EVENT_1_GPZ_DOWN], 'LOCAL_ORIGIN')
+      await actions.reportNodeStatus({
+        nodeId: 'gpz-zeran',
+        status: 'DOWN',
+        bufferMinutes: 0,
+        requestedResource: 'REPAIR_CREW',
+        actorId: 101,
+      })
+      return
+    }
+    const targets = instance.nodes.filter((n) => n.type === 'SUBSTATION_GPZ').slice(0, 2)
+    const fallback = targets.length > 0 ? targets : instance.nodes.filter((n) => n.dependencies.length === 0).slice(0, 2)
+    for (const node of fallback) {
+      await actions.reportNodeStatus({
+        nodeId: node.id,
+        status: 'DOWN',
+        bufferMinutes: 0,
+        requestedResource: 'REPAIR_CREW',
+        actorId: 101,
+      })
+    }
+  }, [actions, instance.nodes])
 
   const runBlip = useCallback(async () => {
     if (feedbackTimerRef.current !== null) {
