@@ -323,7 +323,7 @@ export function FieldPage({
             to="/hq"
             data-component="HqRouteLink"
             data-state="default"
-            className="brk-tag inline-flex h-6 items-center gap-1.5 border border-line-2 px-2 text-[10px] leading-3.5 text-text-2 no-underline hover:border-text hover:text-text"
+            className="brk-tag hidden h-6 items-center gap-1.5 border border-line-2 px-2 text-[10px] leading-3.5 text-text-2 no-underline hover:border-text hover:text-text min-[900px]:inline-flex"
           >
             Sztab HQ
             <PixelArrowUpRight />

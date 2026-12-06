@@ -95,7 +95,7 @@ export const WARSAW_MCZK_INSTANCE: AdministrativeInstance = {
           resource: 'POWER',
           gate: 'OR',
           inputNodeIds: ['gpz-praga-polnoc'],
-          localBufferMinutes: 240, // 4 hours of diesel reserve after GPZ drops
+          localBufferMinutes: 240, // Realnie ~24h paliwa (§ 30 MZ); 240m = pełne 4h okno symulacji
           provenance: 'OPERATOR_GIS_CIM',
         },
       ],
@@ -131,7 +131,7 @@ export const WARSAW_MCZK_INSTANCE: AdministrativeInstance = {
           inputNodeIds: ['pompownia-praga'],
           localBufferMinutes: 47, // 18m pump UPS + 47m hospital hydro-tank = T+65m failure!
           provenance: 'OSM_ZONAL_MODEL',
-          notes: 'Stacja dializ i sterylizacja wymagają ciśnienia wody technologicznej.',
+          notes: 'Stacja dializ (odwrócona osmoza RO) i sterylizacja wymagają ciągłego ciśnienia wody — sterylny bufor po RO wystarcza na ~47 min.',
         },
       ],
     },
@@ -158,7 +158,7 @@ export const WARSAW_MCZK_INSTANCE: AdministrativeInstance = {
           inputNodeIds: ['gpz-praga-polnoc'],
           localBufferMinutes: 82, // Comms Blackout Horizon = T+82m!
           provenance: 'OSM_ZONAL_MODEL',
-          notes: 'Baterie stacji bazowej UKE — po 82 min zanik zasięgu GSM/LTE w strefie.',
+          notes: 'Baterie 48 V DC stacji bazowej (w zimowym mrozie pojemność spada o 30–50% z 2–4h) — po 82 min zanik GSM/LTE w strefie.',
         },
       ],
     },

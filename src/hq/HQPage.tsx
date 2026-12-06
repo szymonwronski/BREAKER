@@ -40,7 +40,7 @@ export function railViewOf(state: {
   return state.queueLength === 0 ? 'nominal' : 'queue'
 }
 
-function MobileHqGuard({ onBypass }: { readonly onBypass: () => void }) {
+function MobileHqGuard() {
   const inRouter = useInRouterContext()
   const ctaClass =
     'brk-switch brk-switch--commit brk-brackets flex w-full items-center justify-center gap-2.5 text-center no-underline'
@@ -85,15 +85,6 @@ function MobileHqGuard({ onBypass }: { readonly onBypass: () => void }) {
             Otwórz terminal brygady (/field)
           </a>
         )}
-
-        <button
-          type="button"
-          data-component="MobileGuardBypassButton"
-          onClick={onBypass}
-          className="brk-mono h-9 cursor-pointer border border-line-2 bg-transparent px-3 text-[12px] text-text-3 hover:border-text hover:text-text"
-        >
-          Kontynuuj w podglądzie
-        </button>
       </Brackets>
     </main>
   )
@@ -110,7 +101,6 @@ export function HQPage() {
   const setIsHoveringIntervention = useUiStore((s) => s.setIsHoveringIntervention)
 
   const [narrowViewport, setNarrowViewport] = useState(isViewportNarrow)
-  const [bypassMobileGuard, setBypassMobileGuard] = useState(false)
 
   useEffect(() => {
     if (typeof window === 'undefined') return
@@ -127,8 +117,8 @@ export function HQPage() {
     }
   }, [isPlanOpen, dispatchedPlacements.length, optimalPlan.placements.length, setIsPlanOpen, setIsHoveringIntervention])
 
-  if (narrowViewport && !bypassMobileGuard) {
-    return <MobileHqGuard onBypass={() => setBypassMobileGuard(true)} />
+  if (narrowViewport) {
+    return <MobileHqGuard />
   }
 
   const railView = railViewOf({ activeDrawer, isPlanOpen, selectedNodeId, queueLength: simulationResult.urgencyQueue.length })
