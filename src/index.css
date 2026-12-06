@@ -17,4 +17,9 @@
   #root {
     min-height: 100dvh;
   }
+
+  /* /field: the gutter is always reserved, so content never shifts sideways when the list grows past the screen. */
+  html:has([data-testid='route-field']) {
+    scrollbar-gutter: stable;
+  }
 }

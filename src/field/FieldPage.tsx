@@ -110,6 +110,10 @@ export function FieldPage({
     return counts
   }, [instance.nodes])
 
+  // Every zone's list reserves the tallest zone's height (64 px rows), so switching zones never changes
+  // the page height: no scroll jump and no scrollbar appearing / disappearing (index.css keeps the gutter).
+  const facilityListMinHeight = `${Math.max(0, ...Object.values(nodeCountByZone)) * 4}rem`
+
   const nodeById = useMemo(
     () => new Map(instance.nodes.map((node) => [node.id, node])),
     [instance.nodes],
@@ -382,7 +386,7 @@ export function FieldPage({
               <span className="brk-tag text-[12px] leading-4 text-text-3">
                 Obiekty // {ZONE_SHORT_LABEL[activeZone]} ({zoneNodes.length})
               </span>
-              <div data-component="FacilityList" data-state="filtered">
+              <div data-component="FacilityList" data-state="filtered" style={{ minHeight: facilityListMinHeight }}>
                 {zoneNodes.map(({ node, display }) => {
                   const shapeKind = shapeKindFor(node.silhouette)
                   return (
