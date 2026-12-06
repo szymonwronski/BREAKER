@@ -2,11 +2,11 @@
  * BREAKER — Deterministic AND/OR Lag-Time Cascade Simulator
  * Owner: Agent 1 (Engine)
  *
- * Pure synchronous graph propagation engine with zero external runtime
- * dependencies. Evaluates top-level AND across per-resource DependencyRules
- * (each with OR/AND upstream gates and localBufferMinutes), supports
- * hypothetical asset placements, field edge overrides, and Safety-First
- * Pessimistic vs Optimistic CRDT conflict bounds.
+ * Pure synchronous forecast for the map, the critical queue and the 4 h scrubber. Fail minutes
+ * come from the fail-time model shared with the BREAK CASCADE solver (`failModel.ts`), so a plan
+ * the solver calls "saved" is exactly what the cyan counterfactual shows. This module adds the
+ * presentation layer on top: field edge overrides, the Safety-First vs optimistic CRDT bounds,
+ * the bottleneck resource and causal chain, scrubber states, zone scoping and the comms horizon.
  */
 
 import type {
@@ -16,26 +16,19 @@ import type {
   DependencyRule,
   EdgeOverridePatch,
   InfrastructureNode,
-  InterventionPlacement,
   NodeCascadeForecast,
   OperationalStatus,
   ReconciledNodeState,
-  ResourceKind,
   ZoneId,
 } from '../../contracts/index.ts';
-
-const INF = Number.POSITIVE_INFINITY;
-
-type EvaluationMode = 'PESSIMISTIC' | 'OPTIMISTIC';
-
-interface NodeEvalState {
-  failAt: number;
-  degradesAt: number;
-  bottleneckResource: ResourceKind | null;
-  triggerParentId: string | null;
-  effectiveStatus: OperationalStatus;
-  restoredFromDown: boolean;
-}
+import {
+  INF,
+  evaluateModel,
+  finalFail,
+  traceNode,
+  type NodeTrace,
+  type StateMap,
+} from './failModel.ts';
 
 /**
  * Applies `EdgeOverridePatch[]` non-destructively to produce an effective
@@ -122,341 +115,71 @@ function buildEffectiveDependencies(
   return depsByNode;
 }
 
-function indexPlacements(
-  placements: readonly InterventionPlacement[] | undefined
-): Map<string, readonly InterventionPlacement[]> {
-  const map = new Map<string, InterventionPlacement[]>();
-  if (!placements || placements.length === 0) {
-    return map;
+/** Safety-First bounds swapped for the optimistic ones on every disputed node. */
+function optimisticStates(states: StateMap): StateMap {
+  const out: Record<string, ReconciledNodeState> = {};
+  for (const [id, state] of Object.entries(states)) {
+    out[id] = state.dispute
+      ? {
+          ...state,
+          effectiveStatus: state.dispute.optimisticStatus,
+          overriddenBufferMinutes: state.dispute.optimisticBufferMinutes,
+        }
+      : state;
   }
-  for (const p of placements) {
-    const list = map.get(p.targetNodeId);
-    if (list) {
-      list.push(p);
-    } else {
-      map.set(p.targetNodeId, [p]);
-    }
-  }
-  return map;
-}
-
-function resolveNodeInputState(
-  node: InfrastructureNode,
-  reconciled: ReconciledNodeState | undefined,
-  mode: EvaluationMode
-): { status: OperationalStatus; bufferOverride: number | null } {
-  if (!reconciled) {
-    return { status: node.defaultStatus, bufferOverride: null };
-  }
-  if (mode === 'OPTIMISTIC' && reconciled.dispute !== null) {
-    const optStatus = reconciled.dispute.optimisticStatus;
-    return {
-      status: optStatus,
-      bufferOverride:
-        optStatus === 'UP' ? null : reconciled.dispute.optimisticBufferMinutes,
-    };
-  }
-  const status = reconciled.effectiveStatus;
-  return {
-    status,
-    // Guard: STATUS_REPORT with UP and bufferMinutes=0 must not zero out dependency buffers.
-    bufferOverride: status === 'UP' ? null : reconciled.overriddenBufferMinutes,
-  };
-}
-
-function placementApplies(
-  node: InfrastructureNode,
-  depResources: ReadonlySet<ResourceKind>,
-  p: InterventionPlacement
-): boolean {
-  return (
-    depResources.has(p.providesResource) ||
-    (p.providesResource === 'POWER' && node.canReceiveMobileGenerator) ||
-    (p.providesResource === 'WATER' && node.canReceiveWaterTanker)
-  );
-}
-
-function getRestoringBoostForDownNode(
-  node: InfrastructureNode,
-  deps: readonly DependencyRule[],
-  placements: readonly InterventionPlacement[] | undefined
-): number | null {
-  if (!placements || placements.length === 0) {
-    return null;
-  }
-  const depResources = new Set<ResourceKind>(deps.map((d) => d.resource));
-  let totalAdded = 0;
-  let matched = false;
-  for (const p of placements) {
-    if (placementApplies(node, depResources, p)) {
-      totalAdded += Math.max(0, p.addedBufferMinutes);
-      matched = true;
-    }
-  }
-  return matched ? totalAdded : null;
+  return out;
 }
 
 /**
- * A reported BACKUP/CRITICAL buffer that runs out before an applicable asset arrives is a
- * late placement (solver.ts placement model): the node is out until ETA, then restored.
- * Treat it exactly like a DOWN node so engine and solver agree (e.g. radio `G` = CRITICAL 0m).
+ * Status at a scrubber minute from the node's outage profile: out from `outStart` until a late
+ * asset restores it (`restoreAt`), then running on the asset until `after`. Before the outage the
+ * node is on its own buffer from `degradesAt` (CRITICAL stays CRITICAL), otherwise as reported.
  */
-function resolveEvaluationStatus(
-  node: InfrastructureNode,
-  deps: readonly DependencyRule[],
-  input: { status: OperationalStatus; bufferOverride: number | null },
-  placements: readonly InterventionPlacement[] | undefined
+function statusAtMinute(
+  minute: number,
+  reported: OperationalStatus,
+  degradesAt: number,
+  outStart: number,
+  restoreAt: number,
+  after: number
 ): OperationalStatus {
-  const { status, bufferOverride } = input;
-  if ((status !== 'BACKUP' && status !== 'CRITICAL') || bufferOverride === null || !placements) {
-    return status;
+  if (minute >= outStart) {
+    if (restoreAt === INF || minute < restoreAt) return 'DOWN';
+    return minute >= after ? 'DOWN' : 'BACKUP';
   }
-  const depResources = new Set<ResourceKind>(deps.map((d) => d.resource));
-  const late = placements.some(
-    (p) => placementApplies(node, depResources, p) && Math.max(0, bufferOverride) < p.etaMinutes
-  );
-  return late ? 'DOWN' : status;
+  if (minute >= degradesAt) return reported === 'CRITICAL' ? 'CRITICAL' : 'BACKUP';
+  return reported === 'DOWN' ? 'BACKUP' : reported;
 }
 
-/**
- * Cyclic-safe fixed-point AND/OR lag-time evaluator.
- * Converges in <= graph depth iterations (bounded by `nodes.length`).
- */
-function evaluateFailureGraph(
-  nodes: readonly InfrastructureNode[],
-  depsByNode: ReadonlyMap<string, readonly DependencyRule[]>,
-  reconciledStates: Readonly<Record<string, ReconciledNodeState>>,
-  placementsByNode: ReadonlyMap<string, readonly InterventionPlacement[]>,
-  mode: EvaluationMode
-): Map<string, NodeEvalState> {
-  const evalMap = new Map<string, NodeEvalState>();
-
-  // Step 1: Initialize direct/root node states
-  for (const node of nodes) {
-    const input = resolveNodeInputState(node, reconciledStates[node.id], mode);
-    const deps = depsByNode.get(node.id) ?? node.dependencies;
-    const placements = placementsByNode.get(node.id);
-    const status = resolveEvaluationStatus(node, deps, input, placements);
-    const { bufferOverride } = input;
-
-    if (status === 'DOWN') {
-      const restoringBoost = getRestoringBoostForDownNode(
-        node,
-        deps,
-        placements
-      );
-      if (restoringBoost !== null) {
-        evalMap.set(node.id, {
-          failAt: restoringBoost,
-          degradesAt: 0,
-          bottleneckResource: null,
-          triggerParentId: null,
-          effectiveStatus: status,
-          restoredFromDown: true,
-        });
-      } else {
-        evalMap.set(node.id, {
-          failAt: 0,
-          degradesAt: 0,
-          bottleneckResource: null,
-          triggerParentId: null,
-          effectiveStatus: status,
-          restoredFromDown: false,
-        });
-      }
-    } else if (
-      (status === 'BACKUP' || status === 'CRITICAL') &&
-      bufferOverride !== null
-    ) {
-      let localFail = Math.max(0, bufferOverride);
-      if (placements) {
-        for (const p of placements) {
-          if (localFail >= p.etaMinutes) {
-            localFail += Math.max(0, p.addedBufferMinutes);
-          }
-        }
-      }
-      evalMap.set(node.id, {
-        failAt: localFail,
-        degradesAt: 0,
-        bottleneckResource: null,
-        triggerParentId: null,
-        effectiveStatus: status,
-        restoredFromDown: false,
-      });
-    } else {
-      evalMap.set(node.id, {
-        failAt: INF,
-        degradesAt: INF,
-        bottleneckResource: null,
-        triggerParentId: null,
-        effectiveStatus: status,
-        restoredFromDown: false,
-      });
-    }
-  }
-
-  // Step 2: Fixed-point relaxation across dependencies
-  const maxPasses = Math.max(1, nodes.length);
-  for (let pass = 0; pass < maxPasses; pass++) {
-    let changed = false;
-
-    for (const node of nodes) {
-      const current = evalMap.get(node.id)!;
-      const input = resolveNodeInputState(node, reconciledStates[node.id], mode);
-      const deps = depsByNode.get(node.id) ?? node.dependencies;
-      const placements = placementsByNode.get(node.id);
-      const status = resolveEvaluationStatus(node, deps, input, placements);
-      const { bufferOverride } = input;
-
-      // Unrestored DOWN nodes remain pinned at T=0
-      if (status === 'DOWN' && !current.restoredFromDown) {
-        continue;
-      }
-
-      if (deps.length === 0) {
-        continue;
-      }
-
-      let bestFail = INF;
-      let earliestDegrade = INF;
-      let bestResource: ResourceKind | null = null;
-      let bestParentId: string | null = null;
-
-      // Preserve direct local BACKUP/CRITICAL countdown if reported directly
-      if (
-        (status === 'BACKUP' || status === 'CRITICAL') &&
-        bufferOverride !== null
-      ) {
-        let localFail = Math.max(0, bufferOverride);
-        if (placements) {
-          for (const p of placements) {
-            if (localFail >= p.etaMinutes) {
-              localFail += Math.max(0, p.addedBufferMinutes);
-            }
-          }
-        }
-        bestFail = localFail;
-        earliestDegrade = 0;
-      }
-
-      for (const dep of deps) {
-        if (dep.inputNodeIds.length === 0) {
-          continue;
-        }
-
-        let upstreamFail: number;
-        let triggerInputId: string | null = null;
-
-        if (dep.gate === 'OR') {
-          upstreamFail = -1;
-          for (const inpId of dep.inputNodeIds) {
-            const inpFail = evalMap.get(inpId)?.failAt ?? INF;
-            if (inpFail > upstreamFail) {
-              upstreamFail = inpFail;
-              triggerInputId = inpId;
-            }
-          }
-          if (upstreamFail < 0) {
-            upstreamFail = INF;
-          }
-        } else {
-          // AND gate
-          upstreamFail = INF;
-          for (const inpId of dep.inputNodeIds) {
-            const inpFail = evalMap.get(inpId)?.failAt ?? INF;
-            if (inpFail < upstreamFail) {
-              upstreamFail = inpFail;
-              triggerInputId = inpId;
-            }
-          }
-        }
-
-        if (upstreamFail < INF) {
-          if (upstreamFail < earliestDegrade) {
-            earliestDegrade = upstreamFail;
-          }
-
-          const baseBuffer =
-            bufferOverride !== null ? bufferOverride : dep.localBufferMinutes;
-          let clauseFail = upstreamFail + Math.max(0, baseBuffer);
-
-          if (placements) {
-            for (const p of placements) {
-              if (p.providesResource !== dep.resource) {
-                continue;
-              }
-              if (clauseFail >= p.etaMinutes || status === 'DOWN') {
-                clauseFail += Math.max(0, p.addedBufferMinutes);
-              }
-            }
-          }
-
-          if (clauseFail < bestFail) {
-            bestFail = clauseFail;
-            bestResource = dep.resource;
-            bestParentId = triggerInputId;
-          }
-        }
-      }
-
-      if (
-        bestFail !== current.failAt ||
-        earliestDegrade !== current.degradesAt ||
-        bestResource !== current.bottleneckResource ||
-        bestParentId !== current.triggerParentId
-      ) {
-        current.failAt = bestFail;
-        current.degradesAt = earliestDegrade;
-        current.bottleneckResource = bestResource;
-        current.triggerParentId = bestParentId;
-        changed = true;
-      }
-    }
-
-    if (!changed) {
-      break;
-    }
-  }
-
-  return evalMap;
-}
-
+/** Root failure first: follows each node's triggering input (cycle-safe). */
 function buildCausalChain(
-  nodeId: string,
-  evalMap: ReadonlyMap<string, NodeEvalState>
+  index: number,
+  traces: readonly NodeTrace[],
+  ids: readonly string[]
 ): readonly string[] {
   const chain: string[] = [];
-  const visited = new Set<string>();
-  let cursor: string | null = nodeId;
-
+  const visited = new Set<number>();
+  let cursor: number | null = index;
   while (cursor !== null && !visited.has(cursor)) {
     visited.add(cursor);
-    chain.push(cursor);
-    cursor = evalMap.get(cursor)?.triggerParentId ?? null;
+    chain.push(ids[cursor]!);
+    cursor = traces[cursor]?.triggerInput ?? null;
   }
-
-  chain.reverse();
-  return chain;
+  return chain.reverse();
 }
 
-function computeStatusAtMinute(
-  minute: number,
-  effectiveStatus: OperationalStatus,
-  degradesAt: number | null,
-  failsAt: number | null,
-  restoredFromDown: boolean
-): OperationalStatus {
-  if (failsAt !== null && minute >= failsAt) {
-    return 'DOWN';
-  }
-  if (degradesAt !== null && minute >= degradesAt) {
-    return effectiveStatus === 'CRITICAL' ? 'CRITICAL' : 'BACKUP';
-  }
-  if (restoredFromDown) {
-    return 'BACKUP';
-  }
-  return effectiveStatus;
+function withEdgeOverrides(
+  instance: AdministrativeInstance,
+  edgeOverrides: readonly EdgeOverridePatch[] | undefined
+): AdministrativeInstance {
+  if (!edgeOverrides || edgeOverrides.length === 0) return instance;
+  const depsByNode = buildEffectiveDependencies(instance.nodes, edgeOverrides);
+  return {
+    ...instance,
+    nodes: instance.nodes.map(
+      (node): InfrastructureNode => ({ ...node, dependencies: depsByNode.get(node.id) ?? node.dependencies })
+    ),
+  };
 }
 
 export function simulateCascade(
@@ -468,50 +191,17 @@ export function simulateCascade(
   const horizonMinutes = Math.max(0, input.horizonMinutes);
   const evaluatedAtMinute = Math.max(0, input.evaluatedAtMinute);
   const zoneFilter = input.zoneFilter ?? 'ALL';
+  const effective = withEdgeOverrides(instance, input.edgeOverrides);
+  const placements = input.hypotheticalPlacements ?? [];
 
-  const depsByNode = buildEffectiveDependencies(
-    instance.nodes,
-    input.edgeOverrides
-  );
-  const placementsByNode = indexPlacements(input.hypotheticalPlacements);
+  const pess = evaluateModel(effective, input.reconciledStates, placements);
+  const { model, placed, profiles } = pess;
+  const ids = model.nodes.map((cn) => cn.node.id);
+  const traces = model.nodes.map((_, index) => traceNode(model, index, placed[index]!, profiles, horizonMinutes));
 
-  const pessEval = evaluateFailureGraph(
-    instance.nodes,
-    depsByNode,
-    input.reconciledStates,
-    placementsByNode,
-    'PESSIMISTIC'
-  );
-
-  const hasAnyDispute = Object.values(input.reconciledStates).some(
-    (st) => st.dispute !== null
-  );
-  const optEval = hasAnyDispute
-    ? evaluateFailureGraph(
-        instance.nodes,
-        depsByNode,
-        input.reconciledStates,
-        placementsByNode,
-        'OPTIMISTIC'
-      )
-    : null;
-
-  const hasPlacements =
-    input.hypotheticalPlacements !== undefined &&
-    input.hypotheticalPlacements.length > 0;
-  const baselineEval = hasPlacements
-    ? evaluateFailureGraph(
-        instance.nodes,
-        depsByNode,
-        input.reconciledStates,
-        new Map(),
-        'PESSIMISTIC'
-      )
-    : null;
-
-  const nodeById = new Map<string, InfrastructureNode>(
-    instance.nodes.map((n) => [n.id, n])
-  );
+  const hasAnyDispute = Object.values(input.reconciledStates).some((st) => st.dispute !== null);
+  const opt = hasAnyDispute ? evaluateModel(effective, optimisticStates(input.reconciledStates), placements) : null;
+  const baseline = placements.length > 0 ? evaluateModel(effective, input.reconciledStates, []) : null;
 
   const nodeForecasts: Record<string, NodeCascadeForecast> = {};
   const urgencyQueue: NodeCascadeForecast[] = [];
@@ -519,96 +209,74 @@ export function simulateCascade(
   let criticalFacilitiesAtRisk = 0;
   let commsBlackoutHorizonMinute: number | null = null;
   let commsBlackoutZone: ZoneId | null = null;
+  const inHorizon = (minute: number): number | null => (minute <= horizonMinutes ? minute : null);
 
-  for (const node of instance.nodes) {
-    const state = pessEval.get(node.id)!;
+  model.nodes.forEach((cn, index) => {
+    const node = cn.node;
     const reconciled = input.reconciledStates[node.id];
-
-    const failsAtMinute =
-      state.failAt <= horizonMinutes ? state.failAt : null;
-    const degradesAtMinute =
-      state.degradesAt <= horizonMinutes ? state.degradesAt : null;
+    const trace = traces[index]!;
+    const failsAtMinute = inHorizon(finalFail(profiles, index, horizonMinutes));
+    const degradesAtMinute = inHorizon(trace.degradesAt);
 
     let optimisticFailsAtMinute: number | null = null;
-    if (optEval !== null) {
-      const optState = optEval.get(node.id)!;
-      const optFailInHorizon =
-        optState.failAt <= horizonMinutes ? optState.failAt : null;
-      const isDirectlyDisputed = reconciled?.dispute != null;
-      if (isDirectlyDisputed || optFailInHorizon !== failsAtMinute) {
-        optimisticFailsAtMinute = optFailInHorizon;
-      }
+    if (opt !== null) {
+      const optFail = inHorizon(finalFail(opt.profiles, index, horizonMinutes));
+      if (reconciled?.dispute != null || optFail !== failsAtMinute) optimisticFailsAtMinute = optFail;
     }
 
     let rescuedByIntervention = false;
-    if (baselineEval !== null) {
-      const baseState = baselineEval.get(node.id)!;
-      const baseFailed = baseState.failAt <= horizonMinutes;
-      if (
-        baseFailed &&
-        (failsAtMinute === null || failsAtMinute > baseState.failAt)
-      ) {
-        rescuedByIntervention = true;
-      }
+    if (baseline !== null) {
+      const baseFail = finalFail(baseline.profiles, index, horizonMinutes);
+      rescuedByIntervention = baseFail <= horizonMinutes && (failsAtMinute === null || failsAtMinute > baseFail);
     }
 
-    const statusAtZero = computeStatusAtMinute(
-      0,
-      state.effectiveStatus,
-      degradesAtMinute,
-      failsAtMinute,
-      state.restoredFromDown
-    );
-    const statusAtScrubber = computeStatusAtMinute(
-      evaluatedAtMinute,
-      state.effectiveStatus,
-      degradesAtMinute,
-      failsAtMinute,
-      state.restoredFromDown
-    );
+    const reported = reconciled?.effectiveStatus ?? node.defaultStatus;
+    const statusAt = (minute: number): OperationalStatus =>
+      statusAtMinute(
+        minute,
+        reported,
+        trace.degradesAt,
+        profiles.outStart[index]!,
+        profiles.restoreAt[index]!,
+        profiles.after[index]!
+      );
 
     const forecast: NodeCascadeForecast = {
       nodeId: node.id,
-      statusAtZero,
-      statusAtScrubber,
+      statusAtZero: statusAt(0),
+      statusAtScrubber: statusAt(evaluatedAtMinute),
       degradesAtMinute,
       failsAtMinute,
       optimisticFailsAtMinute,
-      bottleneckResource:
-        failsAtMinute !== null ? state.bottleneckResource : null,
-      causalChain:
-        failsAtMinute !== null ? buildCausalChain(node.id, pessEval) : [],
+      bottleneckResource: failsAtMinute !== null ? trace.bottleneck : null,
+      causalChain: failsAtMinute !== null ? buildCausalChain(index, traces, ids) : [],
       hasUnresolvedConflict: reconciled?.dispute != null,
       rescuedByIntervention,
     };
-
     nodeForecasts[node.id] = forecast;
 
     const inScope = zoneFilter === 'ALL' || node.zone === zoneFilter;
     if (inScope && failsAtMinute !== null) {
       urgencyQueue.push(forecast);
       totalPeopleAtRisk += node.peopleAffected;
-      if (node.type === 'MEDICAL' || node.type === 'SHELTER') {
-        criticalFacilitiesAtRisk += 1;
-      }
+      if (node.type === 'MEDICAL' || node.type === 'SHELTER') criticalFacilitiesAtRisk += 1;
       if (
         node.type === 'TELECOM_LTE' &&
-        (commsBlackoutHorizonMinute === null ||
-          failsAtMinute < commsBlackoutHorizonMinute)
+        (commsBlackoutHorizonMinute === null || failsAtMinute < commsBlackoutHorizonMinute)
       ) {
         commsBlackoutHorizonMinute = failsAtMinute;
         commsBlackoutZone = node.zone;
       }
     }
-  }
+  });
 
+  const weightById = new Map(model.nodes.map((cn) => [cn.node.id, cn.node.criticalityWeight]));
   urgencyQueue.sort((a, b) => {
     const failDiff = (a.failsAtMinute ?? INF) - (b.failsAtMinute ?? INF);
     if (failDiff !== 0) return failDiff;
-    const critA = nodeById.get(a.nodeId)?.criticalityWeight ?? 0;
-    const critB = nodeById.get(b.nodeId)?.criticalityWeight ?? 0;
-    if (critB !== critA) return critB - critA;
-    return a.nodeId.localeCompare(b.nodeId);
+    const critDiff = (weightById.get(b.nodeId) ?? 0) - (weightById.get(a.nodeId) ?? 0);
+    if (critDiff !== 0) return critDiff;
+    return a.nodeId < b.nodeId ? -1 : a.nodeId > b.nodeId ? 1 : 0;
   });
 
   return {

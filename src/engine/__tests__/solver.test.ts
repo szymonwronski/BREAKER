@@ -312,13 +312,29 @@ describe('forecastFailMinutes — SPEC §1.1 fail-time model', () => {
   })
 
   test('reported buffer overrides the clause buffer once upstream fails', () => {
-    const instance = instanceOf([gpz(), node('a', [rule('POWER', 'OR', ['gpz'], 90)])])
+    const instance = instanceOf([gpz(), node('a', [rule('POWER', 'OR', ['gpz'], 90)]), node('b', [rule('WATER', 'AND', ['a'], 30)])])
     const fails = forecastFailMinutes(
       instance,
-      statesFor(instance, { gpz: GPZ_DOWN, a: { effectiveStatus: 'UP', overriddenBufferMinutes: 12 } }),
+      statesFor(instance, { gpz: GPZ_DOWN, a: { effectiveStatus: 'BACKUP', overriddenBufferMinutes: 12 } }),
       [],
     )
     expect(fails.a).toBe(12)
+    expect(fails.b).toBe(42)
+  })
+
+  test('an UP report carries no buffer: UP / 0m ("Sprawny") and UP / 360m keep the catalog buffers', () => {
+    const instance = instanceOf([gpz(), node('a', [rule('POWER', 'OR', ['gpz'], 18)]), node('b', [rule('POWER', 'OR', ['gpz'], 18)])])
+    const fails = forecastFailMinutes(
+      instance,
+      statesFor(instance, {
+        gpz: GPZ_DOWN,
+        a: { effectiveStatus: 'UP', overriddenBufferMinutes: 0 },
+        b: { effectiveStatus: 'UP', overriddenBufferMinutes: 360 },
+      }),
+      [],
+    )
+    expect(fails.a).toBe(18)
+    expect(fails.b).toBe(18)
   })
 
   test('OR waits for the last input, AND trips on the first', () => {

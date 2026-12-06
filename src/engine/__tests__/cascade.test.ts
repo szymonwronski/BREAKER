@@ -7,11 +7,14 @@ import {
 } from '../../../contracts/index.ts';
 import type {
   AdministrativeInstance,
+  InfrastructureNode,
   InterventionPlacement,
   OperationalStatus,
   ReconciledNodeState,
+  ResourceKind,
 } from '../../../contracts/index.ts';
 import { simulateCascade } from '../cascade.ts';
+import { forecastFailMinutes } from '../solver.ts';
 
 function makeReconciledState(
   nodeId: string,
@@ -309,30 +312,55 @@ describe('simulateCascade — Hypothetical Interventions & ETA/Resource Guards',
     expect(res.nodeForecasts['schron-osir-targowek']!.rescuedByIntervention).toBe(false);
   });
 
-  test('rejects late ETA intervention on non-DOWN leaf node and respects resource matching', () => {
+  test('a late asset restores the node at its ETA (outage visible on the scrubber); wrong resources are ignored', () => {
     const states: Record<string, ReconciledNodeState> = {
       'gpz-praga-polnoc': makeReconciledState('gpz-praga-polnoc', 1, 'DOWN', 0),
     };
 
     // Late water tanker (ETA 70m > 65m hospital failure) + wrong resource (WATER on POWER-only LTE)
-    const res = simulateCascade(WARSAW_MCZK_INSTANCE, {
-      horizonMinutes: 240,
-      evaluatedAtMinute: 0,
-      reconciledStates: states,
-      hypotheticalPlacements: [
-        makePlacement(2, 'szpital-praski-dializy', 'Szpital Praski', {
-          etaMinutes: 70,
-        }),
-        makePlacement(2, 'lte-praga-centralna', 'LTE Praga', {
-          etaMinutes: 10,
-        }),
-      ],
-    });
+    const placements = [
+      makePlacement(2, 'szpital-praski-dializy', 'Szpital Praski', { etaMinutes: 70 }),
+      makePlacement(2, 'lte-praga-centralna', 'LTE Praga', { etaMinutes: 10 }),
+    ];
+    const at = (minute: number) =>
+      simulateCascade(WARSAW_MCZK_INSTANCE, {
+        horizonMinutes: 240,
+        evaluatedAtMinute: minute,
+        reconciledStates: states,
+        hypotheticalPlacements: placements,
+      });
 
-    expect(res.nodeForecasts['szpital-praski-dializy']!.failsAtMinute).toBe(65);
-    expect(res.nodeForecasts['szpital-praski-dializy']!.rescuedByIntervention).toBe(false);
-    expect(res.nodeForecasts['lte-praga-centralna']!.failsAtMinute).toBe(82);
-    expect(res.nodeForecasts['lte-praga-centralna']!.rescuedByIntervention).toBe(false);
+    // Same model as the solver: dry at T+65, back on tanker water at T+70 until T+310.
+    const hospital = at(0).nodeForecasts['szpital-praski-dializy']!;
+    expect(hospital.failsAtMinute).toBeNull();
+    expect(hospital.rescuedByIntervention).toBe(true);
+    expect(at(64).nodeForecasts['szpital-praski-dializy']!.statusAtScrubber).toBe('BACKUP');
+    expect(at(67).nodeForecasts['szpital-praski-dializy']!.statusAtScrubber).toBe('DOWN');
+    expect(at(75).nodeForecasts['szpital-praski-dializy']!.statusAtScrubber).toBe('BACKUP');
+
+    expect(at(0).nodeForecasts['lte-praga-centralna']!.failsAtMinute).toBe(82);
+    expect(at(0).nodeForecasts['lte-praga-centralna']!.rescuedByIntervention).toBe(false);
+  });
+
+  test('a restored DOWN pump is out until the generator arrives, then runs on it', () => {
+    const states: Record<string, ReconciledNodeState> = {
+      'gpz-praga-polnoc': makeReconciledState('gpz-praga-polnoc', 1, 'DOWN', 0),
+      'pompownia-praga': makeReconciledState('pompownia-praga', 2, 'DOWN', 0),
+    };
+    const at = (minute: number) =>
+      simulateCascade(WARSAW_MCZK_INSTANCE, {
+        horizonMinutes: 240,
+        evaluatedAtMinute: minute,
+        reconciledStates: states,
+        hypotheticalPlacements: [makePlacement(0, 'pompownia-praga', 'Pompownia')],
+      }).nodeForecasts['pompownia-praga']!;
+
+    expect(at(0).statusAtZero).toBe('DOWN');
+    expect(at(10).statusAtScrubber).toBe('DOWN');
+    expect(at(14).statusAtScrubber).toBe('BACKUP');
+    expect(at(240).statusAtScrubber).toBe('BACKUP');
+    expect(at(0).failsAtMinute).toBeNull();
+    expect(at(0).rescuedByIntervention).toBe(true);
   });
 
   test('timely WATER tanker rescues Szpital Praski from water bottleneck', () => {
@@ -537,5 +565,148 @@ describe('simulateCascade — Robustness & Edge Cases', () => {
     expect(res.nodeForecasts['schron-osir-polna']!.failsAtMinute).toBe(30);
     expect(res.nodeForecasts['schron-osir-polna']!.degradesAtMinute).toBe(0);
     expect(res.nodeForecasts['schron-osir-polna']!.statusAtZero).toBe('BACKUP');
+  });
+});
+
+describe('simulateCascade — one fail-time model with the solver', () => {
+  /** Deterministic LCG so a failure prints a reproducible seed. */
+  function lcg(seed: number) {
+    let state = seed >>> 0;
+    const next = () => {
+      state = (Math.imul(state, 1103515245) + 12345) >>> 0;
+      return state / 0x1_0000_0000;
+    };
+    return { next, pick: <T,>(items: readonly T[]): T => items[Math.floor(next() * items.length)]! };
+  }
+
+  function randomScenario(seed: number) {
+    const { next, pick } = lcg(seed);
+    const size = 4 + Math.floor(next() * 10);
+    const nodes: InfrastructureNode[] = [];
+    for (let i = 0; i < size; i++) {
+      const dependencies = [];
+      const used = new Set<ResourceKind>();
+      for (let c = 0; i > 0 && c < 2; c++) {
+        const resource = pick<ResourceKind>(['POWER', 'WATER', 'COMMS']);
+        if (used.has(resource) || next() < 0.3) continue;
+        used.add(resource);
+        // Inputs only from lower indexes: a DAG, as the topology import guarantees.
+        const inputs = new Set<string>();
+        for (let k = 0; k < 1 + Math.floor(next() * 2); k++) inputs.add(`n${Math.floor(next() * i)}`);
+        if (next() < 0.05) inputs.add('ghost');
+        dependencies.push({
+          ruleId: `r${i}-${c}`,
+          resource,
+          gate: pick(['AND', 'OR'] as const),
+          inputNodeIds: [...inputs],
+          localBufferMinutes: Math.floor(next() * 120),
+          provenance: 'OSM_ZONAL_MODEL' as const,
+        });
+      }
+      nodes.push({
+        ...WARSAW_MCZK_INSTANCE.nodes[1]!,
+        id: `n${i}`,
+        numericId: i + 1,
+        canReceiveMobileGenerator: true,
+        canReceiveWaterTanker: true,
+        dependencies,
+      });
+    }
+    const instance: AdministrativeInstance = { ...WARSAW_MCZK_INSTANCE, nodes };
+
+    const states: Record<string, ReconciledNodeState> = {};
+    for (const node of nodes) {
+      const roll = next();
+      const pickState = (): [OperationalStatus, number] | null => {
+        if (node.id === 'n0' || roll < 0.12) return ['DOWN', 0];
+        if (roll < 0.25) return [pick(['BACKUP', 'CRITICAL'] as const), Math.floor(next() * 90)];
+        if (roll < 0.35) return ['UP', pick([0, 360])]; // "Sprawny" and mission-confirm reports
+        return null;
+      };
+      const chosen = pickState();
+      if (chosen) states[node.id] = makeReconciledState(node.id, node.numericId, chosen[0], chosen[1]);
+    }
+
+    const placements: InterventionPlacement[] = [];
+    const slots = new Set<string>();
+    for (let p = 0; p < Math.floor(next() * 4); p++) {
+      const target = pick(nodes.slice(1));
+      const resource = target.dependencies.length > 0 ? pick(target.dependencies).resource : 'POWER';
+      if (slots.has(`${target.id}:${resource}`)) continue;
+      slots.add(`${target.id}:${resource}`);
+      placements.push({
+        assetId: `a${p}`,
+        assetName: `a${p}`,
+        targetNodeId: target.id,
+        targetNodeName: target.name,
+        providesResource: resource,
+        addedBufferMinutes: pick([60, 240, 360]),
+        etaMinutes: Math.floor(next() * 60),
+        arrivalMarginMinutes: 0,
+      });
+    }
+    return { instance, states, placements };
+  }
+
+  test('seeded fuzz: 1500 random storms give identical fail minutes on the map and in the solver', () => {
+    for (let seed = 1; seed <= 1500; seed++) {
+      const { instance, states, placements } = randomScenario(seed);
+      const map = simulateCascade(instance, {
+        horizonMinutes: 240,
+        evaluatedAtMinute: 0,
+        reconciledStates: states,
+        hypotheticalPlacements: placements,
+      });
+      const solver = forecastFailMinutes(instance, states, placements, 240);
+      for (const node of instance.nodes) {
+        const got = { seed, node: node.id, minute: map.nodeForecasts[node.id]!.failsAtMinute };
+        expect(got).toEqual({ seed, node: node.id, minute: solver[node.id] ?? null });
+      }
+    }
+  });
+
+  test('every failing node has a causal chain ending in itself and a scrubber state of DOWN at its minute', () => {
+    for (let seed = 1; seed <= 300; seed++) {
+      const { instance, states, placements } = randomScenario(seed);
+      const base = simulateCascade(instance, {
+        horizonMinutes: 240,
+        evaluatedAtMinute: 0,
+        reconciledStates: states,
+        hypotheticalPlacements: placements,
+      });
+      for (const forecast of Object.values(base.nodeForecasts)) {
+        if (forecast.failsAtMinute === null) continue;
+        expect(forecast.causalChain.at(-1)).toBe(forecast.nodeId);
+        const later = simulateCascade(instance, {
+          horizonMinutes: 240,
+          evaluatedAtMinute: forecast.failsAtMinute,
+          reconciledStates: states,
+          hypotheticalPlacements: placements,
+        });
+        expect({ seed, node: forecast.nodeId, status: later.nodeForecasts[forecast.nodeId]!.statusAtScrubber }).toEqual({
+          seed,
+          node: forecast.nodeId,
+          status: 'DOWN',
+        });
+      }
+    }
+  });
+
+  test('the same inputs always give the same forecast (no hidden state between runs)', () => {
+    const { instance, states, placements } = randomScenario(42);
+    // Everything but the wall-clock `computeTimeMs`.
+    const run = () =>
+      JSON.stringify(
+        simulateCascade(instance, {
+          horizonMinutes: 240,
+          evaluatedAtMinute: 90,
+          reconciledStates: states,
+          hypotheticalPlacements: placements,
+        }),
+        (key, value: unknown) => (key === 'computeTimeMs' ? undefined : value)
+      );
+    const first = run();
+    forecastFailMinutes(instance, states, placements, 240); // interleave the solver's shared accumulator
+    expect(run()).toEqual(first);
   });
 });
