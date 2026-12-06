@@ -159,14 +159,20 @@ function Dispatched() {
   )
 }
 
-/** `[ 2 AGREGATY · 1 CYSTERNA ]` from the plan's placements. */
+const COMPACT_ASSET_TAG: Record<AssetKind, string> = {
+  MOBILE_GENERATOR: 'GEN',
+  WATER_TANKER: 'WODA',
+  SWITCHING_CREW: 'EKIPA',
+}
+
+/** `[ 2× GEN · 1× WODA ]` from the plan's placements. */
 function planMeta(placements: readonly InterventionPlacement[]): string {
   const counts = new Map<AssetKind, number>()
   for (const p of placements) {
     const kind = DEFAULT_EMERGENCY_ASSETS.find((a) => a.id === p.assetId)?.kind
     if (kind) counts.set(kind, (counts.get(kind) ?? 0) + 1)
   }
-  const parts = [...counts].map(([kind, n]) => `${n} ${n === 1 ? ASSET_LABEL[kind].one : ASSET_LABEL[kind].few}`)
+  const parts = [...counts].map(([kind, n]) => `${n}× ${COMPACT_ASSET_TAG[kind]}`)
   return `[ ${parts.join(' · ')} ]`
 }
 
@@ -312,7 +318,7 @@ function NominalRail() {
       ) : (
         drill && (
           <div className="mx-7 mt-5">
-            <SimulateNodeFailureButton target={drill} />
+            <SimulateNodeFailureButton target={drill} showTargetMeta />
           </div>
         )
       )}

@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useInRouterContext } from 'react-router-dom'
-import type { ZoneId } from '../../contracts/index.ts'
+import type { AdministrativeInstance, ZoneId } from '../../contracts/index.ts'
 import { useUiStore } from '../store/useUiStore.ts'
 import { useBreakerSync } from '../sync/useBreakerSync.ts'
 import { cx, PixelIcon, formatCountdown, useDismiss } from '../ui/index.ts'
 
-const TAG = 'font-mono text-[11px] xl:text-[12px] font-medium uppercase tracking-[0.04em]'
+const TAG = 'font-mono text-[11px] font-medium uppercase tracking-[0.04em] xl:text-[12px]'
 const OUTLINE_BUTTON = cx(
   TAG,
-  'inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap border border-line-2 bg-transparent px-2.5 text-text hover:border-text xl:gap-2 xl:px-3',
+  'inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap border border-line-2 bg-transparent px-2 text-text hover:border-text xl:px-2.5',
 )
 
 /** Crisp pixel north-east external/route arrow (SVG — zero Unicode emoji). */
@@ -20,17 +20,52 @@ function PixelArrowUpRight() {
   )
 }
 
-/** `Stołeczne Centrum Bezpieczeństwa (MCZK Warszawa)` -> `MCZK Warszawa`. */
-function centreName(instanceName: string): string {
-  return /\(([^)]+)\)\s*$/.exec(instanceName)?.[1] ?? instanceName
+/** Crisp pixel folded map / topology layers icon (SVG — zero Unicode emoji). */
+function PixelMapIcon() {
+  return (
+    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 12 12" className="pixelated block flex-none">
+      <path
+        d="M1 2h3v1h1V2h3v1h1V2h2v8H8V9H7v1H4V9H3v1H1V2zm1 1v6h2V3H2zm3 0v6h2V3H5zm3 0v6h2V3H8z"
+        fill="currentColor"
+      />
+    </svg>
+  )
 }
 
-const ALL_ZONES_LABEL = 'Sektor Płn-Centrum (3 strefy)'
+/** Compact top-bar centre code: `MCZK Warszawa` -> `MCZK WAW`, `PCZK Kłodzko` -> `PCZK Kłodzko`. */
+function shortCentreName(instance: AdministrativeInstance): string {
+  const full = /\(([^)]+)\)\s*$/.exec(instance.name)?.[1] ?? instance.name
+  if (instance.instanceId === 'mczk-warszawa' || /^MCZK Warszawa$/i.test(full)) return 'MCZK WAW'
+  return full
+}
 
-const ZONE_GSM_TAG: Record<ZoneId, string> = {
-  PRAGA_POLNOC: 'PRAGA-PŁN',
+const ALL_ZONES_FULL_LABEL = 'Sektor Płn-Centrum (3 strefy)'
+
+const WARSAW_SHORT_ZONE: Record<ZoneId, string> = {
+  PRAGA_POLNOC: 'Praga-Płn',
+  TARGOWEK: 'Targówek',
+  SRODMIESCIE: 'Śródmieście',
+}
+
+const WARSAW_GSM_TAG: Record<ZoneId, string> = {
+  PRAGA_POLNOC: 'PRAGA',
   TARGOWEK: 'TARGÓWEK',
-  SRODMIESCIE: 'ŚRÓDMIEŚCIE',
+  SRODMIESCIE: 'CENTRUM',
+}
+
+function shortZoneButtonLabel(instance: AdministrativeInstance, zone: ZoneId | 'ALL'): string {
+  if (zone === 'ALL') return 'Wszystkie'
+  if (instance.instanceId === 'mczk-warszawa') return WARSAW_SHORT_ZONE[zone]
+  const found = instance.zones.find((z) => z.id === zone)?.name
+  return found ? (found.split('/')[0]?.trim() ?? found) : zone
+}
+
+function gsmZoneTag(instance: AdministrativeInstance, zone: ZoneId | null): string | null {
+  if (!zone) return null
+  if (instance.instanceId === 'mczk-warszawa') return WARSAW_GSM_TAG[zone]
+  const found = instance.zones.find((z) => z.id === zone)?.name
+  if (!found) return zone
+  return (found.split('/')[0]?.trim() ?? found).toUpperCase()
 }
 
 /** 1 KONFLIKT, 2–4 KONFLIKTY, 5+ KONFLIKTÓW. */
@@ -50,7 +85,9 @@ function ZoneSwitcher() {
 
   useDismiss(open, { inside: [containerRef], onDismiss: () => setOpen(false) })
 
-  const zoneName = instance.zones.find((z) => z.id === selectedZone)?.name ?? ALL_ZONES_LABEL
+  const buttonZoneLabel = shortZoneButtonLabel(instance, selectedZone)
+  const allZonesDropdownLabel =
+    instance.instanceId === 'mczk-warszawa' ? ALL_ZONES_FULL_LABEL : `Wszystkie strefy (${instance.zones.length})`
 
   const countFor = (zone: ZoneId | 'ALL') => {
     let total = 0
@@ -67,12 +104,12 @@ function ZoneSwitcher() {
   }
 
   const options: readonly { readonly id: ZoneId | 'ALL'; readonly label: string }[] = [
-    { id: 'ALL', label: ALL_ZONES_LABEL },
+    { id: 'ALL', label: allZonesDropdownLabel },
     ...instance.zones.map((z) => ({ id: z.id, label: z.name })),
   ]
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={containerRef} className="relative min-w-0">
       <button
         type="button"
         aria-haspopup="listbox"
@@ -82,13 +119,13 @@ function ZoneSwitcher() {
         data-zone={selectedZone}
         onClick={() => setOpen((prev) => !prev)}
         className={cx(
-          'inline-flex h-8 cursor-pointer items-center gap-2 whitespace-nowrap border bg-transparent px-2.5 text-[12px] text-text xl:text-[13px]',
+          'inline-flex h-8 max-w-full cursor-pointer items-center gap-1.5 whitespace-nowrap border bg-transparent px-2 text-[12px] text-text xl:gap-2 xl:px-2.5',
           open ? 'border-text bg-line' : 'border-line hover:border-line-2',
         )}
       >
-        <span className="text-text-3">{centreName(instance.name)} /</span>
-        {zoneName}
-        <span className={cx('inline-flex transition-transform', open && 'rotate-180')}>
+        <span className="truncate text-text-3">{shortCentreName(instance)} /</span>
+        <span className="truncate">{buttonZoneLabel}</span>
+        <span className={cx('inline-flex flex-none transition-transform', open && 'rotate-180')}>
           <PixelIcon name="chev" size={10} className={open ? 'text-text' : 'text-text-2'} />
         </span>
       </button>
@@ -146,6 +183,7 @@ function ZoneSwitcher() {
 function LinkStatus() {
   const { telemetry, outboxEvents, actions } = useBreakerSync()
   const offline = telemetry.simulatedOffline
+  const relayState = telemetry.relayState
   const prevBytesRef = useRef(telemetry.lastSyncedByteCount)
   const prevSyncAtRef = useRef(telemetry.lastSyncAtMs)
   const [deltaFlashing, setDeltaFlashing] = useState(false)
@@ -162,18 +200,51 @@ function LinkStatus() {
     return () => clearTimeout(timer)
   }, [telemetry.lastSyncedByteCount, telemetry.lastSyncAtMs])
 
+  let dataState: 'offline' | 'live' | 'connecting' | 'local'
+  let label: string
+  let textTone: string
+  let dotTone: string
+  let title: string | undefined
+
+  if (offline) {
+    dataState = 'offline'
+    label = `OFFLINE · ${outboxEvents.length}×28 B`
+    textTone = 'text-alert'
+    dotTone = 'bg-alert'
+    title = 'Symulowany brak sieci — kliknij aby wznowić synchronizację'
+  } else if (relayState === 'OPEN') {
+    dataState = 'live'
+    label = 'ONLINE · SYNC'
+    textTone = 'text-rescue'
+    dotTone = 'bg-rescue'
+    title = 'Połączenie live z relayem WebSocket aktywne'
+  } else if (relayState === 'CONNECTING' || relayState === 'BACKOFF') {
+    dataState = 'connecting'
+    label = 'ŁĄCZENIE...'
+    textTone = 'text-text-3'
+    dotTone = 'bg-text-3'
+    title = 'Trwa łączenie z relayem synchronizacji...'
+  } else {
+    dataState = 'local'
+    label = 'ONLINE · LOKALNIE'
+    textTone = 'text-text'
+    dotTone = 'bg-text'
+    title = 'Tryb lokalny (karty tej przeglądarki). Połącz relay dla synchronizacji między urządzeniami.'
+  }
+
   return (
     <button
       type="button"
       data-component="LinkStatus"
-      data-state={offline ? 'offline' : 'local'}
+      data-state={dataState}
       aria-pressed={offline}
+      title={title}
       onClick={() => actions.setSimulatedOffline(!offline)}
-      className="inline-flex cursor-pointer items-center gap-2 whitespace-nowrap border-0 bg-transparent p-0"
+      className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap border-0 bg-transparent p-0 xl:gap-2"
     >
-      <span className={cx(TAG, 'inline-flex items-center gap-1.5', offline ? 'text-alert' : 'text-text')}>
-        <span aria-hidden="true" className={cx('block size-1.5 flex-none', offline ? 'bg-alert' : 'bg-text')} />
-        {offline ? `Offline · ${outboxEvents.length} × 28 B` : 'Tryb lokalny'}
+      <span className={cx(TAG, 'inline-flex items-center gap-1.5', textTone)}>
+        <span aria-hidden="true" className={cx('block size-1.5 flex-none', dotTone)} />
+        {label}
       </span>
       <span
         data-component="DeltaBadge"
@@ -204,18 +275,18 @@ function CommsHorizon() {
   }).length
 
   if (horizon !== null) {
-    const zoneTag = shown.commsBlackoutZone ? ZONE_GSM_TAG[shown.commsBlackoutZone] : null
+    const zoneTag = gsmZoneTag(instance, shown.commsBlackoutZone)
     const totalOutage = totalLte > 0 && aliveLte === 0
-    const lteRatio = totalLte > 0 ? ` (${aliveLte}/${totalLte} LTE)` : ''
+    const lteRatio = totalLte > 0 ? ` (${aliveLte}/${totalLte})` : ''
     const label = totalOutage
-      ? `Całkowity zanik GSM · ${formatCountdown(horizon)}${lteRatio}`
-      : `Zanik GSM${zoneTag ? ` [${zoneTag}]` : ''} · ${formatCountdown(horizon)}${lteRatio}`
+      ? `BRAK GSM · ${formatCountdown(horizon)}${lteRatio}`
+      : `GSM${zoneTag ? ` [${zoneTag}]` : ''} · ${formatCountdown(horizon)}${lteRatio}`
     return (
       <span
         data-component="CommsHorizon"
         data-state="warning"
         data-scope={totalOutage ? 'total' : 'zone'}
-        className={cx(TAG, 'inline-flex items-center gap-1.5 whitespace-nowrap text-alert')}
+        className={cx(TAG, 'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-alert')}
       >
         <PixelIcon name="tower" size={14} />
         {label}
@@ -226,18 +297,26 @@ function CommsHorizon() {
   const previewRescue = previewing && live !== null
   if (previewRescue || dispatchedPlacements.length > 0) {
     return (
-      <span data-component="CommsHorizon" data-state="rescued" className={cx(TAG, 'inline-flex items-center gap-1.5 whitespace-nowrap text-rescue')}>
+      <span
+        data-component="CommsHorizon"
+        data-state="rescued"
+        className={cx(TAG, 'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-rescue')}
+      >
         <PixelIcon name="tower" size={14} />
-        {previewRescue ? 'Podgląd // GSM utrzymane (>6h)' : 'GSM utrzymane (>6h)'}
+        GSM OK (&gt;6h)
       </span>
     )
   }
   const total = instance.nodes.length
   const up = instance.nodes.filter((n) => simulationResult.nodeForecasts[n.id]?.statusAtScrubber !== 'DOWN').length
   return (
-    <span data-component="CommsHorizon" data-state="stable" className={cx(TAG, 'inline-flex items-center gap-1.5 whitespace-nowrap text-text-2')}>
+    <span
+      data-component="CommsHorizon"
+      data-state="stable"
+      className={cx(TAG, 'inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-text-2')}
+    >
       <PixelIcon name="tower" size={14} />
-      Łączność GSM: stabilna ({up}/{total})
+      GSM OK ({up}/{total})
     </span>
   )
 }
@@ -252,15 +331,16 @@ function ConflictPill() {
       type="button"
       data-component="ConflictPill"
       data-state={open ? 'open' : 'default'}
+      title="Otwórz inspektor konfliktu CRDT"
       onClick={() => setActiveDrawer('CONFLICT')}
       className={cx(
         TAG,
-        'inline-flex h-8 cursor-pointer items-center gap-2 whitespace-nowrap border border-text bg-transparent px-2.5 text-text xl:px-3',
+        'inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap border border-text bg-transparent px-2 text-text xl:px-2.5',
         !open && 'brk-conflict-pulse',
       )}
     >
-      <span aria-hidden="true" className="brk-stripes block size-3.5 flex-none" />
-      [ {conflicts.length} {conflictWord(conflicts.length)} CRDT ]
+      <span aria-hidden="true" className="brk-stripes block size-3 flex-none" />
+      [ {conflicts.length} {conflictWord(conflicts.length)} ]
     </button>
   )
 }
@@ -269,39 +349,51 @@ function FieldTerminalRouteLink() {
   const inRouter = useInRouterContext()
   const cls = cx(
     TAG,
-    'inline-flex h-8 items-center gap-1.5 whitespace-nowrap border border-line bg-transparent px-2 text-text-2 no-underline hover:border-text hover:text-text xl:px-2.5',
+    'inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap border border-line bg-transparent px-2 text-text-2 no-underline hover:border-text hover:text-text xl:px-2.5',
   )
   const content = (
     <>
-      Terminal brygady
+      Brygada
       <PixelArrowUpRight />
     </>
   )
   if (inRouter) {
     return (
-      <Link to="/field" data-component="FieldTerminalLink" data-state="default" className={cls}>
+      <Link
+        to="/field"
+        data-component="FieldTerminalLink"
+        data-state="default"
+        title="Otwórz terminal brygady (/field)"
+        className={cls}
+      >
         {content}
       </Link>
     )
   }
   return (
-    <a href="/field" data-component="FieldTerminalLink" data-state="default" className={cls}>
+    <a
+      href="/field"
+      data-component="FieldTerminalLink"
+      data-state="default"
+      title="Otwórz terminal brygady (/field)"
+      className={cls}
+    >
       {content}
     </a>
   )
 }
 
-/** HQ top bar: centre and zone, link mode and last delta, GSM horizon, conflicts, air-gap ingest. */
+/** HQ top bar: single-row at 1280px+ even under active cascade + CRDT conflict. */
 export function TelemetryBar() {
   const setActiveDrawer = useUiStore((s) => s.setActiveDrawer)
 
   return (
     <header
       data-component="TopBar"
-      className="flex min-h-13 flex-none flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-b border-line bg-canvas px-3 py-1.5 xl:px-5"
+      className="flex h-13 flex-none flex-nowrap items-center justify-between gap-2 border-b border-line bg-canvas px-3 xl:gap-3 xl:px-4"
     >
-      <div className="flex min-w-0 items-center gap-3 xl:gap-4">
-        <span className="flex items-center gap-2">
+      <div className="flex min-w-0 shrink items-center gap-2.5 xl:gap-3">
+        <span className="flex shrink-0 items-center gap-2">
           <svg aria-hidden="true" width="16" height="12.31" viewBox="0 0 13 10" className="pixelated block flex-none text-text">
             <use href="#brk-logo-mark" />
           </svg>
@@ -309,29 +401,31 @@ export function TelemetryBar() {
         </span>
         <ZoneSwitcher />
       </div>
-      <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5 xl:gap-x-4">
+      <div className="flex shrink-0 flex-nowrap items-center justify-end gap-2 xl:gap-3">
         <LinkStatus />
         <CommsHorizon />
         <ConflictPill />
         <button
           type="button"
+          aria-label="Mapy i topologia (JSON)"
+          title="Zmień mapę / importuj topologię JSON"
           data-component="ImportTopologyButton"
           data-state="default"
           onClick={() => setActiveDrawer('TOPOLOGY_IMPORT')}
-          className={OUTLINE_BUTTON}
+          className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center border border-line-2 bg-transparent p-0 text-text hover:border-text"
         >
-          <PixelIcon name="up" size={12} />
-          Import JSON
+          <PixelMapIcon />
         </button>
         <button
           type="button"
+          title="Odbierz meldunek przez QR lub kod radiowy VHF"
           data-component="AirGapIngestButton"
           data-state="default"
           onClick={() => setActiveDrawer('AIRGAP_IN')}
           className={OUTLINE_BUTTON}
         >
           <PixelIcon name="qr" size={12} />
-          Odbierz QR / radio
+          QR / Radio
         </button>
         <FieldTerminalRouteLink />
       </div>

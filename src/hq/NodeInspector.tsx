@@ -213,7 +213,13 @@ function drillTargetFor(node: InfrastructureNode, nodes: readonly Infrastructure
 }
 
 /** Drill: reports the target down from HQ, as a field crew would. */
-export function SimulateNodeFailureButton({ target }: { target: InfrastructureNode }) {
+export function SimulateNodeFailureButton({
+  target,
+  showTargetMeta = false,
+}: {
+  target: InfrastructureNode
+  showTargetMeta?: boolean
+}) {
   const { actions, reconciledStates } = useBreakerSync()
   const alreadyDown = reconciledStates[target.id]?.effectiveStatus === 'DOWN'
   const label = facilityDisplayName(target)
@@ -224,7 +230,7 @@ export function SimulateNodeFailureButton({ target }: { target: InfrastructureNo
       component="SimulateNodeFailureButton"
       data-target={target.id}
       disabled={alreadyDown}
-      meta={`[ ${label.toUpperCase()} ]`}
+      meta={showTargetMeta ? `[ ${label.toUpperCase()} ]` : undefined}
       onClick={() => void actions.reportNodeStatus({ nodeId: target.id, status: 'DOWN', bufferMinutes: 0 })}
     >
       Symuluj awarię · 0m
