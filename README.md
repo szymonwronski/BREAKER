@@ -53,7 +53,7 @@ Play (`15x` / `60x` / `180x`) or scrub to `T+90m (19:30)` to watch facilities dr
 ### 3. Air-Gap Sync & Pessimistic Conflict Resolution (`?step=5`, `?step=6`)
 When IP networks die, HQ ingests field reports via webcam QR (`jsQR`) or a 4-second CRC-16 VHF radio code (`BRK1-N002-G000-90D5`).
 
-<img src="docs/screenshots/step-5-airgap.png" alt="Air-gap offline ingest modal with CRC-16 VHF verification" width="100%" />
+<img src="docs/screenshots/step-5-airgap.jpg" alt="Live webcam QR ingest receiving a 28 B CRC-32 packet from a phone in offline mode" width="100%" />
 
 Patrol `#103` (clock skewed to `18:14`) estimates `40m` left; Basement Crew `#102` (`18:10`) reports `0m + REQ: AGREGAT`. Naive Last-Write-Wins would delay the alarm to `T+87m`. BREAKER flags the split (`0 | 40m`) and snaps `Szpital Praski` immediately to **`T+47m`** (`-18m` ahead of the static plan).
 
