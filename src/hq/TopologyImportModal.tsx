@@ -1,7 +1,9 @@
 import { useCallback, useRef, useState, type DragEvent } from 'react'
+import { WARSAW_MCZK_INSTANCE, type AdministrativeInstance } from '../../contracts/index.ts'
 import { useBreakerSync, type TopologyParseResult } from '../sync/useBreakerSync.ts'
 import { useUiStore } from '../store/useUiStore.ts'
 import { ModalShell, PixelIcon, Switch, Tag, cx } from '../ui/index.ts'
+import { KLODZKO_PCZK_PRESET } from './klodzkoPreset.ts'
 
 export interface TopologyImportModalProps {
   /** Defaults to `setActiveDrawer('NONE')`. */
@@ -17,9 +19,22 @@ function nodeNoun(count: number): string {
   return last >= 2 && last <= 4 && (count < 10 || count > 20) ? 'węzły' : 'węzłów'
 }
 
+function downloadJsonOffline(filename: string, instance: AdministrativeInstance): void {
+  if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') return
+  const blob = new Blob([JSON.stringify(instance, null, 2)], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
+}
+
 /** IMPORT JSON. Mounted by HQPage while `activeDrawer === 'TOPOLOGY_IMPORT'`. */
 export function TopologyImportModal({ onClose }: TopologyImportModalProps) {
-  const { actions } = useBreakerSync()
+  const { instance, actions } = useBreakerSync()
   const setActiveDrawer = useUiStore((s) => s.setActiveDrawer)
   const close = useCallback(() => (onClose ? onClose() : setActiveDrawer('NONE')), [onClose, setActiveDrawer])
 
@@ -29,10 +44,18 @@ export function TopologyImportModal({ onClose }: TopologyImportModalProps) {
   const [busy, setBusy] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
 
+  const loadRaw = (fileName: string, rawJson: string) => {
+    setApplyError(null)
+    setLoaded({ fileName, rawJson, parsed: actions.validateTopologyJson(rawJson) })
+  }
+
   const load = async (file: File) => {
     const rawJson = await file.text()
-    setApplyError(null)
-    setLoaded({ fileName: file.name, rawJson, parsed: actions.validateTopologyJson(rawJson) })
+    loadRaw(file.name, rawJson)
+  }
+
+  const loadPreset = (fileName: string, preset: AdministrativeInstance) => {
+    loadRaw(fileName, JSON.stringify(preset, null, 2))
   }
 
   const onDrop = (event: DragEvent<HTMLDivElement>) => {
@@ -63,7 +86,7 @@ export function TopologyImportModal({ onClose }: TopologyImportModalProps) {
     <ModalShell
       title="Import topologii JSON / GIS"
       onClose={close}
-      width={600}
+      width={620}
       divider={false}
       component="TopologyImportModal"
       state={state}
@@ -76,21 +99,32 @@ export function TopologyImportModal({ onClose }: TopologyImportModalProps) {
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
         className={cx(
-          'box-border flex h-42 flex-col items-center justify-center gap-3 border border-dashed bg-canvas',
+          'box-border flex h-38 flex-col items-center justify-center gap-3 border border-dashed bg-canvas',
           dragging ? 'border-text' : 'border-text-3',
         )}
       >
         <PixelIcon name="up" size={16} />
         <Tag className="text-xs leading-4">Upuść plik .json / CIM</Tag>
-        <button
-          type="button"
-          data-component="PickFileButton"
-          data-state="default"
-          onClick={() => fileInput.current?.click()}
-          className="brk-mono h-8 cursor-pointer border border-line-2 bg-transparent px-3 text-xs text-text"
-        >
-          [ WYBIERZ PLIK ]
-        </button>
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <button
+            type="button"
+            data-component="PickFileButton"
+            data-state="default"
+            onClick={() => fileInput.current?.click()}
+            className="brk-mono h-8 cursor-pointer border border-line-2 bg-transparent px-3 text-xs text-text hover:border-text"
+          >
+            [ WYBIERZ PLIK ]
+          </button>
+          <button
+            type="button"
+            data-component="DownloadSampleJsonButton"
+            data-state="default"
+            onClick={() => downloadJsonOffline(`${instance.instanceId}-topologia.json`, instance)}
+            className="brk-mono h-8 cursor-pointer border border-line bg-transparent px-3 text-xs text-text-2 hover:border-text hover:text-text"
+          >
+            [ POBIERZ PRZYKŁADOWY JSON ]
+          </button>
+        </div>
         <input
           ref={fileInput}
           type="file"
@@ -103,6 +137,30 @@ export function TopologyImportModal({ onClose }: TopologyImportModalProps) {
             event.target.value = ''
           }}
         />
+      </div>
+
+      <div data-component="OfflinePresets" className="flex flex-col gap-2 border border-line bg-canvas p-3">
+        <Tag tone="text-3">Gotowe presety offline (0 chmury)</Tag>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            data-component="LoadKlodzkoPresetButton"
+            data-state="default"
+            onClick={() => loadPreset('pczk-klodzko-powodz.json', KLODZKO_PCZK_PRESET)}
+            className="brk-mono h-8 cursor-pointer border border-line-2 bg-panel px-2.5 text-[11px] text-text hover:border-rescue hover:text-rescue"
+          >
+            [ ZAŁADUJ: PCZK KŁODZKO (8 WĘZŁÓW · POWÓDŹ) ]
+          </button>
+          <button
+            type="button"
+            data-component="LoadWarsawPresetButton"
+            data-state="default"
+            onClick={() => loadPreset('mczk-warszawa.json', WARSAW_MCZK_INSTANCE)}
+            className="brk-mono h-8 cursor-pointer border border-line bg-transparent px-2.5 text-[11px] text-text-2 hover:border-text hover:text-text"
+          >
+            [ PRZYWRÓĆ: MCZK WARSZAWA ]
+          </button>
+        </div>
       </div>
 
       {loaded && (

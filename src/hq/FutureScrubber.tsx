@@ -1,6 +1,6 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from 'react'
 import { CHAOS_BAR_ID } from '../field/ChaosToolbar.tsx'
-import { MAX_SCRUBBER_MINUTE, useUiStore } from '../store/useUiStore.ts'
+import { MAX_SCRUBBER_MINUTE, PLAYBACK_SPEEDS, useUiStore } from '../store/useUiStore.ts'
 import { useBreakerSync } from '../sync/useBreakerSync.ts'
 import { threatShapeState } from './NodeInspector.tsx'
 import { cx, MINUTES_PER_CELL, PixelIcon, RUNWAY_CELLS, Shape, shapeKindFor, type ShapeKind, type ShapeState } from '../ui/index.ts'
@@ -158,31 +158,80 @@ function TimelineScrubber() {
   )
 }
 
-/** Bottom bar: 60× playback, 4 h timeline (24 × 10 min), and discreet demo controls toggle. */
+/** Bottom bar: playback + 15×/60×/180× speed selector, live wall-clock, 4 h timeline, and demo toggle. */
 export function FutureScrubber() {
   const playing = useUiStore((s) => s.isPlaying60x)
+  const playbackSpeed = useUiStore((s) => s.playbackSpeed)
+  const scrubberMinute = useUiStore((s) => s.scrubberMinute)
   const togglePlaying60x = useUiStore((s) => s.togglePlaying60x)
+  const setPlaybackSpeed = useUiStore((s) => s.setPlaybackSpeed)
   const isChaosOpen = useUiStore((s) => s.isChaosOpen)
   const toggleChaosOpen = useUiStore((s) => s.toggleChaosOpen)
   return (
-    <div className="flex h-18 flex-none items-center gap-5 border-t border-line bg-canvas pr-4 pl-4 xl:gap-8 xl:pr-6 xl:pl-5">
-      <button
-        type="button"
-        aria-label="Odtwórz prognozę 60×"
-        aria-pressed={playing}
-        data-component="PlayButton"
-        data-state={playing ? 'playing' : 'paused'}
-        onClick={togglePlaying60x}
-        className={cx(
-          UPPER,
-          'inline-flex h-10 flex-none cursor-pointer items-center gap-2.5 border bg-transparent px-3.5 text-[12px] text-text',
-          playing ? 'border-text' : 'border-line-2',
-        )}
-      >
-        <PixelIcon name="play" size={10} />
-        60×
-      </button>
+    <div className="flex h-18 flex-none items-center gap-4 border-t border-line bg-canvas pr-4 pl-4 xl:gap-6 xl:pr-6 xl:pl-5">
+      <div className="flex flex-none items-center gap-1.5">
+        <button
+          type="button"
+          aria-label={`Odtwórz prognozę ${playbackSpeed}×`}
+          aria-pressed={playing}
+          data-component="PlayButton"
+          data-state={playing ? 'playing' : 'paused'}
+          onClick={togglePlaying60x}
+          className={cx(
+            UPPER,
+            'inline-flex h-10 flex-none cursor-pointer items-center gap-2 border bg-transparent px-3 text-[12px] text-text',
+            playing ? 'border-text' : 'border-line-2 hover:border-text',
+          )}
+        >
+          <PixelIcon name="play" size={10} />
+          {playbackSpeed}×
+        </button>
+
+        <div
+          role="group"
+          aria-label="Prędkość symulacji"
+          data-component="PlaybackSpeedSelector"
+          className="flex flex-none items-center"
+        >
+          {PLAYBACK_SPEEDS.map((speed) => {
+            const selected = playbackSpeed === speed
+            return (
+              <button
+                key={speed}
+                type="button"
+                aria-pressed={selected}
+                data-component="PlaybackSpeedOption"
+                data-speed={speed}
+                data-state={selected ? 'selected' : 'default'}
+                onClick={() => setPlaybackSpeed(speed)}
+                className={cx(
+                  'brk-mono -ml-px h-8 cursor-pointer border px-1.5 text-[11px] leading-3.5 first:ml-0',
+                  selected
+                    ? 'z-10 border-text bg-line text-text'
+                    : 'border-line bg-transparent text-text-3 hover:border-line-2 hover:text-text-2',
+                )}
+              >
+                {speed}×
+              </button>
+            )
+          })}
+        </div>
+
+        <span
+          data-component="SimulatedClock"
+          data-state={scrubberMinute === 0 ? 'now' : 'scrubbed'}
+          className={cx(
+            'brk-mono ml-1 inline-flex h-8 items-center gap-1.5 border bg-panel px-2 text-[12px] leading-4 whitespace-nowrap',
+            scrubberMinute > 0 ? 'border-alert/60 text-alert' : 'border-line text-text-2',
+          )}
+        >
+          <PixelIcon name="clock" size={11} className="text-text-3" />
+          {clockAt(scrubberMinute)}
+        </span>
+      </div>
+
       <TimelineScrubber />
+
       <button
         type="button"
         aria-pressed={isChaosOpen}

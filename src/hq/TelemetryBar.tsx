@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useInRouterContext } from 'react-router-dom'
 import type { ZoneId } from '../../contracts/index.ts'
 import { useUiStore } from '../store/useUiStore.ts'
@@ -25,6 +25,14 @@ function centreName(instanceName: string): string {
   return /\(([^)]+)\)\s*$/.exec(instanceName)?.[1] ?? instanceName
 }
 
+const ALL_ZONES_LABEL = 'Sektor Płn-Centrum (3 strefy)'
+
+const ZONE_GSM_TAG: Record<ZoneId, string> = {
+  PRAGA_POLNOC: 'PRAGA-PŁN',
+  TARGOWEK: 'TARGÓWEK',
+  SRODMIESCIE: 'ŚRÓDMIEŚCIE',
+}
+
 /** 1 KONFLIKT, 2–4 KONFLIKTY, 5+ KONFLIKTÓW. */
 function conflictWord(count: number): string {
   const tens = count % 100
@@ -42,7 +50,7 @@ function ZoneSwitcher() {
 
   useDismiss(open, { inside: [containerRef], onDismiss: () => setOpen(false) })
 
-  const zoneName = instance.zones.find((z) => z.id === selectedZone)?.name ?? 'Wszystkie strefy'
+  const zoneName = instance.zones.find((z) => z.id === selectedZone)?.name ?? ALL_ZONES_LABEL
 
   const countFor = (zone: ZoneId | 'ALL') => {
     let total = 0
@@ -59,7 +67,7 @@ function ZoneSwitcher() {
   }
 
   const options: readonly { readonly id: ZoneId | 'ALL'; readonly label: string }[] = [
-    { id: 'ALL', label: 'Wszystkie strefy' },
+    { id: 'ALL', label: ALL_ZONES_LABEL },
     ...instance.zones.map((z) => ({ id: z.id, label: z.name })),
   ]
 
@@ -138,6 +146,22 @@ function ZoneSwitcher() {
 function LinkStatus() {
   const { telemetry, outboxEvents, actions } = useBreakerSync()
   const offline = telemetry.simulatedOffline
+  const prevBytesRef = useRef(telemetry.lastSyncedByteCount)
+  const prevSyncAtRef = useRef(telemetry.lastSyncAtMs)
+  const [deltaFlashing, setDeltaFlashing] = useState(false)
+
+  useEffect(() => {
+    const changed =
+      telemetry.lastSyncedByteCount > 0 &&
+      (telemetry.lastSyncedByteCount !== prevBytesRef.current || telemetry.lastSyncAtMs !== prevSyncAtRef.current)
+    prevBytesRef.current = telemetry.lastSyncedByteCount
+    prevSyncAtRef.current = telemetry.lastSyncAtMs
+    if (!changed) return
+    setDeltaFlashing(true)
+    const timer = setTimeout(() => setDeltaFlashing(false), 500)
+    return () => clearTimeout(timer)
+  }, [telemetry.lastSyncedByteCount, telemetry.lastSyncAtMs])
+
   return (
     <button
       type="button"
@@ -151,7 +175,16 @@ function LinkStatus() {
         <span aria-hidden="true" className={cx('block size-1.5 flex-none', offline ? 'bg-alert' : 'bg-text')} />
         {offline ? `Offline · ${outboxEvents.length} × 28 B` : 'Tryb lokalny'}
       </span>
-      <span className="font-mono text-[11px] text-text-2 xl:text-[12px]">[ DELTA: {telemetry.lastSyncedByteCount} B ]</span>
+      <span
+        data-component="DeltaBadge"
+        data-flashing={deltaFlashing ? 'true' : undefined}
+        className={cx(
+          'px-1 font-mono text-[11px] xl:text-[12px]',
+          deltaFlashing ? 'brk-delta-flash text-rescue' : 'text-text-2',
+        )}
+      >
+        [ DELTA: {telemetry.lastSyncedByteCount} B ]
+      </span>
     </button>
   )
 }
@@ -159,14 +192,33 @@ function LinkStatus() {
 function CommsHorizon() {
   const { instance, simulationResult, previewResult, dispatchedPlacements } = useBreakerSync()
   const previewing = useUiStore((s) => s.isHoveringIntervention || s.isPlanOpen)
+  const shown = previewing ? previewResult : simulationResult
   const live = simulationResult.commsBlackoutHorizonMinute
-  const horizon = previewing ? previewResult.commsBlackoutHorizonMinute : live
+  const horizon = shown.commsBlackoutHorizonMinute
+
+  const lteNodes = instance.nodes.filter((n) => n.type === 'TELECOM_LTE')
+  const totalLte = lteNodes.length
+  const aliveLte = lteNodes.filter((n) => {
+    const f = shown.nodeForecasts[n.id]
+    return f?.failsAtMinute === null && f?.statusAtScrubber !== 'DOWN'
+  }).length
 
   if (horizon !== null) {
+    const zoneTag = shown.commsBlackoutZone ? ZONE_GSM_TAG[shown.commsBlackoutZone] : null
+    const totalOutage = totalLte > 0 && aliveLte === 0
+    const lteRatio = totalLte > 0 ? ` (${aliveLte}/${totalLte} LTE)` : ''
+    const label = totalOutage
+      ? `Całkowity zanik GSM · ${formatCountdown(horizon)}${lteRatio}`
+      : `Zanik GSM${zoneTag ? ` [${zoneTag}]` : ''} · ${formatCountdown(horizon)}${lteRatio}`
     return (
-      <span data-component="CommsHorizon" data-state="warning" className={cx(TAG, 'inline-flex items-center gap-1.5 whitespace-nowrap text-alert')}>
+      <span
+        data-component="CommsHorizon"
+        data-state="warning"
+        data-scope={totalOutage ? 'total' : 'zone'}
+        className={cx(TAG, 'inline-flex items-center gap-1.5 whitespace-nowrap text-alert')}
+      >
         <PixelIcon name="tower" size={14} />
-        Zanik GSM · {formatCountdown(horizon)}
+        {label}
       </span>
     )
   }
@@ -201,7 +253,11 @@ function ConflictPill() {
       data-component="ConflictPill"
       data-state={open ? 'open' : 'default'}
       onClick={() => setActiveDrawer('CONFLICT')}
-      className={cx(TAG, 'inline-flex h-8 cursor-pointer items-center gap-2 whitespace-nowrap border border-text bg-transparent px-2.5 text-text xl:px-3')}
+      className={cx(
+        TAG,
+        'inline-flex h-8 cursor-pointer items-center gap-2 whitespace-nowrap border border-text bg-transparent px-2.5 text-text xl:px-3',
+        !open && 'brk-conflict-pulse',
+      )}
     >
       <span aria-hidden="true" className="brk-stripes block size-3.5 flex-none" />
       [ {conflicts.length} {conflictWord(conflicts.length)} CRDT ]
