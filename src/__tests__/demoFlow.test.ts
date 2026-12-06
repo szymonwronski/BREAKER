@@ -138,6 +138,28 @@ function mountTwoRoutes() {
   }
 }
 
+/**
+ * Polls `assertion` while flushing React updates inside `rtl.act`.
+ * Earlier test files in the same Bun worker unregister HappyDOM Window #1, which closes the
+ * `MessageChannel` cached by React's scheduler — polling inside `act` still flushes commits cleanly.
+ */
+async function waitForSync(assertion: () => void, timeoutMs = 1500): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  let lastError: unknown
+  while (Date.now() <= deadline) {
+    try {
+      await rtl.act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      })
+      assertion()
+      return
+    } catch (err) {
+      lastError = err
+    }
+  }
+  throw lastError
+}
+
 async function runFullDemoClickPath(airGapChannel: 'QR' | 'RADIO') {
   const { getHq, getField } = mountTwoRoutes()
 
@@ -167,7 +189,7 @@ async function runFullDemoClickPath(airGapChannel: 'QR' | 'RADIO') {
   await rtl.act(async () => {
     await getField().actions.trigger2gBlip(25)
   })
-  await rtl.waitFor(() => {
+  await waitForSync(() => {
     expect(getHq().events).toHaveLength(1)
   })
 
@@ -317,7 +339,7 @@ async function runFullDemoClickPath(airGapChannel: 'QR' | 'RADIO') {
   await rtl.act(async () => {
     getField().actions.setSimulatedOffline(false)
   })
-  await rtl.waitFor(() => {
+  await waitForSync(() => {
     expect(getField().dispatchedPlacements.some((p) => p.targetNodeId === 'pompownia-praga')).toBe(true)
     expect(getField().events.some((e) => e.eventType === 'CONFLICT_RESOLVE')).toBe(true)
   })
@@ -341,7 +363,7 @@ async function runFullDemoClickPath(airGapChannel: 'QR' | 'RADIO') {
       actorId: 102,
     })
   })
-  await rtl.waitFor(() => {
+  await waitForSync(() => {
     expect(getHq().reconciledStates['pompownia-praga']?.effectiveStatus).toBe('UP')
   })
 

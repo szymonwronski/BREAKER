@@ -8,6 +8,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
 import { useShallow } from 'zustand/react/shallow'
+import type { ZoneId } from '../../contracts/index.ts'
 import { useUiStore } from '../store/useUiStore.ts'
 import { useBreakerSync } from '../sync/useBreakerSync.ts'
 import { cx } from '../ui/index.ts'
@@ -212,7 +213,7 @@ export function WarsawMap({ basemap }: WarsawMapProps) {
   const suppressClickUntilRef = useRef(0)
 
   const fitCameraToZone = useCallback(
-    (zone: typeof ui.selectedZone, animate: boolean) => {
+    (zone: ZoneId | 'ALL', animate: boolean) => {
       const rect = stageRef.current?.getBoundingClientRect()
       const next = computeZoneCamera(zone, layout, nodes, rect?.width ?? 0, rect?.height ?? 0)
       setAnimateCamera(animate)
