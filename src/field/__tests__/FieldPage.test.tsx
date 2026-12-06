@@ -389,6 +389,41 @@ describe('MissionBanner and PinnedMissionStrip (field-3)', () => {
     const strip = container.querySelector('[data-component="PinnedMissionStrip"]')
     expect(strip?.textContent ?? '').not.toContain('Agregat #1 → Pompownia Praga')
   })
+
+  test('shows PinnedMissionStrip and MissionBanner when only upstream GPZ is DOWN (target node still UP)', async () => {
+    const { DEMO_EVENT_1_GPZ_DOWN, WARSAW_MCZK_INSTANCE, DEFAULT_EMERGENCY_ASSETS } = await import(
+      '../../../contracts/index.ts'
+    )
+    const { deriveBreakerState } = await import('../../sync/breakerCore.ts')
+
+    // Only GPZ Praga is DOWN; Pompownia Praga and LTE Praga keep reconciled effectiveStatus === 'UP'.
+    const { container, store } = renderField({ step: 2, simulatedOffline: false, initialView: 'list' })
+    const derived = deriveBreakerState({
+      instance: WARSAW_MCZK_INSTANCE,
+      events: [DEMO_EVENT_1_GPZ_DOWN],
+      assets: DEFAULT_EMERGENCY_ASSETS,
+    })
+    expect(derived.reconciledStates['pompownia-praga']?.effectiveStatus).toBe('UP')
+    expect(derived.optimalPlan.placements.length).toBeGreaterThan(0)
+
+    await rtl.act(async () => {
+      await store.actions.dispatchPlan(derived.optimalPlan)
+    })
+
+    const strip = container.querySelector('[data-component="PinnedMissionStrip"]')
+    expect(strip).toBeTruthy()
+    expect(strip?.textContent).toContain('Aktywny rozkaz')
+
+    rtl.fireEvent.click(container.querySelector('[data-component="OpenMissionButton"]')!)
+    expect(container.querySelector('[data-component="MissionCard"]')).toBeTruthy()
+
+    await rtl.act(async () => {
+      rtl.fireEvent.click(container.querySelector('[data-component="ConfirmHookupButton"]')!)
+    })
+    expect(container.querySelector('[data-component="HookupConfirmedBanner"]')?.textContent).toContain(
+      'PODPIĘCIE POTWIERDZONE · 28 B',
+    )
+  })
 })
 
 describe('ChaosToolbar presets and hotkeys (stage-chaos-and-import)', () => {
@@ -430,7 +465,13 @@ describe('ChaosToolbar presets and hotkeys (stage-chaos-and-import)', () => {
     })
     expect(impl.store.getSnapshot().events).toHaveLength(3)
 
-    // 3. Blip 2G (2s) flushes outbox immediately and renders explicit status confirmation
+    // 3. Awaria 2× GPZ (Praga + Żerań) trips gpz-zeran as well
+    await rtl.act(async () => {
+      rtl.fireEvent.click(container.querySelector('[data-component="ChaosTriggerCompoundGpz"]')!)
+    })
+    expect(impl.store.getSnapshot().events.some((ev) => ev.nodeNumericId === 9 && ev.status === 'DOWN')).toBe(true)
+
+    // 4. Blip 2G (2s) flushes outbox immediately and renders explicit status confirmation
     await rtl.act(async () => {
       rtl.fireEvent.click(container.querySelector('[data-component="ChaosTriggerBlip"]')!)
     })

@@ -16,6 +16,9 @@ export const PLAYBACK_TICK_MS = 100;
 /** 60× real-time: 1 simulated minute per 16.67 ms = 6 simulated minutes per 100 ms tick. */
 export const PLAYBACK_MINUTES_PER_TICK = 6;
 
+export type PlaybackSpeed = 15 | 60 | 180;
+export const PLAYBACK_SPEEDS: readonly PlaybackSpeed[] = [15, 60, 180];
+
 export type ActiveDrawer =
   | 'NONE'
   | 'CONFLICT'
@@ -27,6 +30,7 @@ export type CrewActorId = 101 | 102 | 103 | 104;
 export interface UiState {
   readonly scrubberMinute: number;
   readonly isPlaying60x: boolean;
+  readonly playbackSpeed: PlaybackSpeed;
   readonly selectedZone: ZoneId | 'ALL';
   readonly selectedNodeId: string | null;
   readonly isHoveringIntervention: boolean;
@@ -38,6 +42,7 @@ export interface UiState {
   readonly setScrubberMinute: (minute: number) => void;
   readonly setPlaying60x: (playing: boolean) => void;
   readonly togglePlaying60x: () => void;
+  readonly setPlaybackSpeed: (speed: PlaybackSpeed) => void;
   readonly setSelectedZone: (zone: ZoneId | 'ALL') => void;
   readonly setSelectedNodeId: (nodeId: string | null) => void;
   readonly setIsHoveringIntervention: (hovering: boolean) => void;
@@ -66,6 +71,7 @@ function clearPlaybackTimer(): void {
 export const useUiStore = create<UiState>((set, get) => ({
   scrubberMinute: 0,
   isPlaying60x: false,
+  playbackSpeed: 60,
   selectedZone: 'ALL',
   selectedNodeId: null,
   isHoveringIntervention: false,
@@ -78,6 +84,10 @@ export const useUiStore = create<UiState>((set, get) => ({
     set({ scrubberMinute: clampScrubber(minute) });
   },
 
+  setPlaybackSpeed(speed) {
+    set({ playbackSpeed: speed });
+  },
+
   setPlaying60x(playing) {
     clearPlaybackTimer();
     if (!playing) {
@@ -86,20 +96,21 @@ export const useUiStore = create<UiState>((set, get) => ({
     }
 
     // If user hits Play while already at the end of the 4h horizon, restart from T=0.
-    if (get().scrubberMinute >= MAX_SCRUBBER_MINUTE) {
+    let progress = get().scrubberMinute >= MAX_SCRUBBER_MINUTE ? 0 : get().scrubberMinute;
+    if (progress === 0 && get().scrubberMinute >= MAX_SCRUBBER_MINUTE) {
       set({ scrubberMinute: 0, isPlaying60x: true });
     } else {
       set({ isPlaying60x: true });
     }
 
     playbackTimer = setInterval(() => {
-      const current = get().scrubberMinute;
-      const next = current + PLAYBACK_MINUTES_PER_TICK;
-      if (next >= MAX_SCRUBBER_MINUTE) {
+      const step = (get().playbackSpeed / 60) * PLAYBACK_MINUTES_PER_TICK;
+      progress += step;
+      if (progress >= MAX_SCRUBBER_MINUTE) {
         clearPlaybackTimer();
         set({ scrubberMinute: MAX_SCRUBBER_MINUTE, isPlaying60x: false });
       } else {
-        set({ scrubberMinute: next });
+        set({ scrubberMinute: clampScrubber(progress) });
       }
     }, PLAYBACK_TICK_MS);
   },
@@ -154,6 +165,7 @@ export const useUiStore = create<UiState>((set, get) => ({
     set({
       scrubberMinute: 0,
       isPlaying60x: false,
+      playbackSpeed: 60,
       selectedZone: 'ALL',
       selectedNodeId: null,
       isHoveringIntervention: false,

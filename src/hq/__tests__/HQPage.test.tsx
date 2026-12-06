@@ -140,11 +140,36 @@ describe('HQ·1 active cascade (step 2)', () => {
     // No field report has diverged from the catalog yet.
     expect(all('DriftBadge')).toEqual([])
 
-    expect(one('CommsHorizon').textContent).toBe('Zanik GSM · T+82m')
+    expect(one('CommsHorizon').textContent).toBe('Zanik GSM [PRAGA-PŁN] · T+82m (2/3 LTE)')
+    expect(one('CommsHorizon').dataset.scope).toBe('zone')
     expect(one('LinkStatus').textContent).toContain('[ DELTA: 28 B ]')
     expect(one('SimulateInterventionButton').textContent).toContain('[ 2 AGREGATY ]')
     expect(one('TimelineScrubber').querySelectorAll('[data-blackout]').length).toBe(16)
     expect(all('FailureMarker').map((m) => Number(m.dataset.minute))).toEqual([18, 55, 65, 82])
+
+    // QueueRow shows concrete wall-clock failure time alongside countdown (T+65m -> 19:05)
+    const hospitalRow = all('QueueRow', rail()).find((r) => r.dataset.nodeId === 'szpital-praski-dializy')!
+    expect(one('FailureClock', hospitalRow).textContent).toBe('19:05')
+  })
+
+  test('CommsHorizon displays total blackout when all 3 LTE nodes fail', async () => {
+    const implementation = createBreakerSync({ protocol: 'http:', hostname: 'localhost', pathname: '/hq', search: '?step=2' })
+    rtl.render(
+      <BreakerSyncProvider implementation={implementation}>
+        <HQPage />
+      </BreakerSyncProvider>,
+    )
+    // Also fail GPZ Żerań and GPZ Towarowa so all 3 LTE towers fall within 4h
+    const zeranBtn = document.querySelector<HTMLElement>('[data-component="NodeMarker"][data-node-id="gpz-zeran"] button')!
+    fireEvent.click(zeranBtn)
+    fireEvent.click(one('SimulateNodeFailureButton'))
+    const towarowaBtn = document.querySelector<HTMLElement>('[data-component="NodeMarker"][data-node-id="gpz-towarowa"] button')!
+    fireEvent.click(towarowaBtn)
+    fireEvent.click(one('SimulateNodeFailureButton'))
+
+    await waitFor(() => expect(one('CommsHorizon').dataset.scope).toBe('total'))
+    expect(one('CommsHorizon').textContent).toContain('Całkowity zanik GSM')
+    expect(one('CommsHorizon').textContent).toContain('(0/3 LTE)')
   })
 
   test('a queue row opens the inspector; closing it returns to the queue', () => {
@@ -226,6 +251,26 @@ describe('timeline scrubber', () => {
     expect(useUiStore.getState().scrubberMinute).toBe(0)
     expect(all('ScrubPreviewBanner')).toEqual([])
     expect(one('PlayheadThumb').dataset.state).toBe('now')
+  })
+
+  test('playback speed selector switches between 15×, 60× and 180× and updates live wall-clock', () => {
+    renderStep(2)
+    expect(one('SimulatedClock').textContent).toBe('18:00')
+    expect(useUiStore.getState().playbackSpeed).toBe(60)
+
+    const options = all('PlaybackSpeedOption')
+    expect(options.map((o) => Number(o.dataset.speed))).toEqual([15, 60, 180])
+
+    fireEvent.click(options[2]!)
+    expect(useUiStore.getState().playbackSpeed).toBe(180)
+    expect(one('PlayButton').textContent).toContain('180×')
+
+    fireEvent.click(options[0]!)
+    expect(useUiStore.getState().playbackSpeed).toBe(15)
+    expect(one('PlayButton').textContent).toContain('15×')
+
+    act(() => useUiStore.getState().setScrubberMinute(90))
+    expect(one('SimulatedClock').textContent).toBe('19:30')
   })
 
   test('keyboard: arrows step 10 min, Home and End jump to the ends', () => {
@@ -347,7 +392,7 @@ describe('top bar actions', () => {
     const menu = one('ZoneSwitcherMenu')
     const options = all('ZoneOption', menu)
     expect(options).toHaveLength(4)
-    expect(options[0]?.textContent).toContain('Wszystkie strefy')
+    expect(options[0]?.textContent).toContain('Sektor Płn-Centrum (3 strefy)')
     expect(options[0]?.textContent).toContain('(22)')
 
     fireEvent.click(options[1]!)
@@ -424,6 +469,34 @@ describe('top bar actions', () => {
     one('ChaosBar')
     fireEvent.click(demoBtn)
     expect(all('ChaosBar')).toEqual([])
+  })
+
+  test('narrow viewports (< 900px) show MobileHqGuard with /field CTA and bypass toggle', () => {
+    const origMatchMedia = window.matchMedia
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('899px'),
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia
+
+    try {
+      renderStep(null)
+      const guard = one('MobileHqGuard')
+      expect(guard.textContent).toContain('Kokpit HQ wymaga ekranu desktop')
+      const cta = one('MobileGuardFieldLink') as HTMLAnchorElement
+      expect(cta.getAttribute('href')).toBe('/field')
+
+      fireEvent.click(one('MobileGuardBypassButton'))
+      expect(all('MobileHqGuard')).toEqual([])
+      one('WarsawMap')
+    } finally {
+      window.matchMedia = origMatchMedia
+    }
   })
 
   test('no emoji anywhere in the cockpit', () => {

@@ -83,7 +83,12 @@ function QueueRow({ entry, scrubberMinute }: { entry: QueueEntry; scrubberMinute
           </span>
         )}
       </div>
-      <Countdown minutes={failsAt} className="self-center text-right" />
+      <div className="flex flex-col items-end justify-center self-center text-right">
+        <Countdown minutes={failsAt} className="text-right" />
+        <span data-component="FailureClock" className="font-mono text-[11px] leading-3.5 text-text-3">
+          {clockAt(failsAt)}
+        </span>
+      </div>
       <div className="col-span-full">
         <Runway minutes={failsAt} label={label} />
       </div>

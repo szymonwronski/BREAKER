@@ -65,6 +65,12 @@ const EDGE_CLASS: Record<EdgeState, string> = {
   rescue: 'stroke-rescue',
 }
 
+const EDGE_FLOW_CLASS: Partial<Record<EdgeState, string>> = {
+  active: 'brk-edge-flow-alert',
+  downstream: 'brk-edge-flow-downstream',
+  rescue: 'brk-edge-flow-rescue',
+}
+
 function edgeStyle(state: EdgeState, scrubbed: boolean, highlighted: boolean) {
   if (highlighted) {
     switch (state) {
@@ -498,6 +504,7 @@ export function WarsawMap({ basemap }: WarsawMapProps) {
               d={HALO_PATH}
               transform={`translate(${p.x} ${p.y})`}
               fill="#ff6b2c"
+              className="brk-radar-pulse"
               opacity={model.haloOpacity}
             />
           ))}
@@ -515,7 +522,11 @@ export function WarsawMap({ basemap }: WarsawMapProps) {
               >
                 <path
                   d={edge.d}
-                  className={cx('fill-none', highlighted && edge.state === 'dormant' ? 'stroke-text' : EDGE_CLASS[edge.state])}
+                  className={cx(
+                    'fill-none',
+                    highlighted && edge.state === 'dormant' ? 'stroke-text' : EDGE_CLASS[edge.state],
+                    EDGE_FLOW_CLASS[edge.state],
+                  )}
                   style={edgeStyle(edge.state, model.state === 'scrubbed', highlighted)}
                   markerEnd={
                     edge.state === 'active' || edge.state === 'downstream'

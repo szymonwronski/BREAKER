@@ -48,6 +48,7 @@ export function HospitalDualRing({
   state,
   className,
 }: HospitalDualRingProps) {
+  const pulseOuter = variant === 'alert' && (state ?? variant) !== 'nominal'
   return (
     <span
       data-component={component}
@@ -59,7 +60,9 @@ export function HospitalDualRing({
     >
       <svg aria-hidden="true" width={size} height={size} viewBox="0 0 88 88" className="pixelated block">
         {ring('inner', INNER_RING, innerMinutes, 'fill-text-2', 'fill-cell-off')}
-        {ring('outer', OUTER_RING, outerMinutes, variant === 'rescue' ? 'fill-rescue' : 'fill-alert', 'fill-ring-off')}
+        <g className={pulseOuter ? 'brk-radar-pulse' : undefined}>
+          {ring('outer', OUTER_RING, outerMinutes, variant === 'rescue' ? 'fill-rescue' : 'fill-alert', 'fill-ring-off')}
+        </g>
       </svg>
       {children !== undefined && <span className="absolute inset-0 flex items-center justify-center">{children}</span>}
     </span>

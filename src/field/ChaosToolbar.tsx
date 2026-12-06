@@ -8,16 +8,16 @@ import { useUiStore } from '../store/useUiStore.ts'
 import { useBreakerSync } from '../sync/useBreakerSync.ts'
 import { Kbd, PixelIcon, cx, useDismiss } from '../ui/index.ts'
 
+/** `id` of the bar; openers elsewhere (`[ SCENARIUSZE DEMO ]`) point at it with `aria-controls`. */
+export const CHAOS_BAR_ID = 'brk-chaos-bar'
+
+const isChaosOpener = (target: Element) => target.closest(`[aria-controls="${CHAOS_BAR_ID}"]`) !== null
+
 export interface ChaosToolbarProps {
   /** Initial visibility (toggled at runtime with Shift+C or the Scenariusze demo button). */
   readonly defaultOpen?: boolean
   readonly className?: string
 }
-
-/** `id` of the bar; openers elsewhere (`[ SCENARIUSZE DEMO ]`) point at it with `aria-controls`. */
-export const CHAOS_BAR_ID = 'brk-chaos-bar'
-
-const isChaosOpener = (target: Element) => target.closest(`[aria-controls="${CHAOS_BAR_ID}"]`) !== null
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
@@ -26,9 +26,10 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 /**
- * Discreet stage control toolbar (`design/field/stage-chaos-and-import.html`).
- * Toggles with Shift+C or `[ SCENARIUSZE DEMO ]`; Shift+R triggers deterministic `<50 ms` demo reset.
- * Positioned at top-center below the top bar so it never overlaps `Schron SP 50` or `MapAttribution`.
+ * Discreet in-flow stage control strip (`design/field/stage-chaos-and-import.html`).
+ * Docked inside the layout flow (above FutureScrubber on /hq, bottom of column on /field) so it
+ * never occludes TopBar pills, right-rail headers, map markers, or ODbL attribution.
+ * Toggles with Shift+C or `[ SCENARIUSZE DEMO ]`; Shift+R triggers deterministic `<50 ms` reset.
  */
 export function ChaosToolbar({ defaultOpen = false, className }: ChaosToolbarProps) {
   const { telemetry, actions } = useBreakerSync()
@@ -40,7 +41,7 @@ export function ChaosToolbar({ defaultOpen = false, className }: ChaosToolbarPro
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const barRef = useRef<HTMLDivElement>(null)
 
-  // Closes on a press or focus anywhere else, and on Escape (keyboard 1–4 keep working while it is open).
+  // Closes on a press or focus anywhere else, and on Escape (keyboard 1–5 keep working while open).
   useDismiss(open, { inside: [barRef], isInside: isChaosOpener, onDismiss: () => setOpen(false) })
 
   useEffect(() => {
@@ -53,6 +54,17 @@ export function ChaosToolbar({ defaultOpen = false, className }: ChaosToolbarPro
       if (feedbackTimerRef.current !== null) clearTimeout(feedbackTimerRef.current)
     }
   }, [])
+
+  const triggerCompoundGpzFault = useCallback(async () => {
+    await actions.ingestEvents([DEMO_EVENT_1_GPZ_DOWN], 'LOCAL_ORIGIN')
+    await actions.reportNodeStatus({
+      nodeId: 'gpz-zeran',
+      status: 'DOWN',
+      bufferMinutes: 0,
+      requestedResource: 'REPAIR_CREW',
+      actorId: 101,
+    })
+  }, [actions])
 
   const runBlip = useCallback(async () => {
     if (feedbackTimerRef.current !== null) {
@@ -98,8 +110,11 @@ export function ChaosToolbar({ defaultOpen = false, className }: ChaosToolbarPro
         )
       } else if (key === '3') {
         event.preventDefault()
-        void runBlip()
+        void triggerCompoundGpzFault()
       } else if (key === '4') {
+        event.preventDefault()
+        void runBlip()
+      } else if (key === '5') {
         event.preventDefault()
         actions.setSimulatedOffline(!telemetry.simulatedOffline)
       }
@@ -107,7 +122,7 @@ export function ChaosToolbar({ defaultOpen = false, className }: ChaosToolbarPro
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [actions, open, runBlip, telemetry.simulatedOffline, toggleOpen])
+  }, [actions, open, runBlip, telemetry.simulatedOffline, toggleOpen, triggerCompoundGpzFault])
 
   if (!open) return null
 
@@ -120,6 +135,10 @@ export function ChaosToolbar({ defaultOpen = false, className }: ChaosToolbarPro
       [DEMO_EVENT_1_GPZ_DOWN, DEMO_EVENT_2A_PUMP_OPTIMISTIC, DEMO_EVENT_2B_PUMP_DEAD_CONFLICT],
       'LOCAL_ORIGIN',
     )
+  }
+
+  const triggerCompound = () => {
+    void triggerCompoundGpzFault()
   }
 
   const triggerBlip = () => {
@@ -136,7 +155,7 @@ export function ChaosToolbar({ defaultOpen = false, className }: ChaosToolbarPro
   }
 
   const btnBase =
-    'brk-tag inline-flex h-7 cursor-pointer items-center gap-2 whitespace-nowrap border border-transparent bg-transparent px-2.5 text-[11px] leading-3.5 hover:border-line-2'
+    'brk-tag inline-flex h-7 cursor-pointer items-center gap-1.5 whitespace-nowrap border border-transparent bg-transparent px-2 text-[11px] leading-3.5 hover:border-line-2'
 
   const statusText = telemetry.blipActive ? 'BLIP 2G AKTYWNY...' : blipFeedback
 
@@ -149,12 +168,12 @@ export function ChaosToolbar({ defaultOpen = false, className }: ChaosToolbarPro
       data-component="ChaosBar"
       data-state="open"
       className={cx(
-        'fixed top-15 left-1/2 z-40 flex max-w-[calc(100vw-16px)] -translate-x-1/2 flex-wrap items-center gap-0.5 bg-panel py-1 pr-1 pl-3 outline outline-1 outline-line-2 sm:h-9 sm:flex-nowrap sm:py-0',
+        'flex w-full flex-none flex-wrap items-center gap-x-1 gap-y-1 border-t border-line-2 bg-panel px-3 py-1.5',
         className,
       )}
     >
-      <span className="brk-tag mr-2 whitespace-nowrap text-[11px] text-text-3">Chaos // Shift+C</span>
-      <span aria-hidden="true" className="hidden h-5 w-px bg-line-2 sm:block" />
+      <span className="brk-tag mr-1 whitespace-nowrap text-[11px] text-text-3">Chaos // ⇧C</span>
+      <span aria-hidden="true" className="hidden h-4 w-px bg-line-2 sm:block" />
 
       <button
         type="button"
@@ -180,12 +199,23 @@ export function ChaosToolbar({ defaultOpen = false, className }: ChaosToolbarPro
 
       <button
         type="button"
+        data-component="ChaosTriggerCompoundGpz"
+        data-state="default"
+        onClick={triggerCompound}
+        className={cx(btnBase, 'text-alert')}
+      >
+        <Kbd>3</Kbd>
+        Awaria 2× GPZ (Praga + Żerań)
+      </button>
+
+      <button
+        type="button"
         data-component="ChaosTriggerBlip"
         data-state={telemetry.blipActive ? 'active' : 'default'}
         onClick={triggerBlip}
         className={cx(btnBase, telemetry.blipActive ? 'border-rescue text-rescue' : 'text-text')}
       >
-        <Kbd>3</Kbd>
+        <Kbd>4</Kbd>
         Blip 2G (2s)
       </button>
 
@@ -196,11 +226,11 @@ export function ChaosToolbar({ defaultOpen = false, className }: ChaosToolbarPro
         onClick={toggleOffline}
         className={cx(btnBase, telemetry.simulatedOffline ? 'text-text' : 'text-text-3')}
       >
-        <Kbd>4</Kbd>
+        <Kbd>5</Kbd>
         Tryb offline
       </button>
 
-      <span aria-hidden="true" className="hidden h-5 w-px bg-line-2 sm:block" />
+      <span aria-hidden="true" className="hidden h-4 w-px bg-line-2 sm:block" />
 
       <button
         type="button"
@@ -229,7 +259,7 @@ export function ChaosToolbar({ defaultOpen = false, className }: ChaosToolbarPro
         aria-label="Zamknij pasek demo"
         data-component="ChaosClose"
         onClick={() => setOpen(false)}
-        className="ml-0.5 flex size-7 flex-none cursor-pointer items-center justify-center border border-transparent bg-transparent text-text-3 hover:border-line-2 hover:text-text"
+        className="ml-auto flex size-7 flex-none cursor-pointer items-center justify-center border border-transparent bg-transparent text-text-3 hover:border-line-2 hover:text-text"
       >
         <PixelIcon name="close" size={10} />
       </button>

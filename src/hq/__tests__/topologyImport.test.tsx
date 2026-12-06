@@ -100,4 +100,34 @@ describe('TopologyImportModal', () => {
     expect(useUiStore.getState().activeDrawer).toBe('NONE')
     expect(seen.current!.events.length).toBe(before)
   })
+
+  test('PCZK Kłodzko offline preset validates cleanly (8 nodes, 0 errors), applies, and Warsaw preset restores', async () => {
+    const seen = renderStep(6)
+    useUiStore.getState().setActiveDrawer('TOPOLOGY_IMPORT')
+    expect(root.querySelector('[data-component="DownloadSampleJsonButton"]')).toBeTruthy()
+
+    rtl.fireEvent.click(root.querySelector('[data-component="LoadKlodzkoPresetButton"]')!)
+    expect(modal().getAttribute('data-state')).toBe('validated')
+    const validation = root.querySelector('[data-component="SchemaValidation"]')!
+    expect(validation.getAttribute('data-state')).toBe('valid')
+    expect(validation.textContent).toContain('Zweryfikowano: 8 węzłów · 0 chmury')
+    expect(apply().disabled).toBe(false)
+
+    await rtl.act(async () => {
+      rtl.fireEvent.click(apply())
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    expect(seen.current!.instance.instanceId).toBe('pczk-klodzko')
+    expect(seen.current!.instance.level).toBe('PCZK_COUNTY')
+    expect(seen.current!.instance.nodes).toHaveLength(8)
+
+    // Restore Warsaw preset
+    rtl.fireEvent.click(root.querySelector('[data-component="LoadWarsawPresetButton"]')!)
+    expect(root.querySelector('[data-component="SchemaValidation"]')?.textContent).toContain('Zweryfikowano: 22 węzły')
+    await rtl.act(async () => {
+      rtl.fireEvent.click(apply())
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    expect(seen.current!.instance.instanceId).toBe('mczk-warszawa')
+  })
 })

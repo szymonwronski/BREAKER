@@ -53,14 +53,14 @@ export function Switch({
         className,
       )}
     >
-      <span className="flex items-center gap-2.5 whitespace-nowrap">
+      <span className="flex flex-none items-center gap-2.5 whitespace-nowrap">
         {icon && <PixelIcon name={icon} size={large ? 16 : 14} />}
         {children}
       </span>
       {meta !== undefined && (
         <span
           className={cx(
-            'whitespace-nowrap text-[11px] font-normal normal-case leading-3.5 tracking-normal',
+            'min-w-0 truncate text-[11px] font-normal normal-case leading-3.5 tracking-normal',
             disabled ? 'text-(--brk-disabled-fg)' : variant === 'commit' ? 'text-(--brk-rescue-ink)' : 'text-text-2',
           )}
         >
