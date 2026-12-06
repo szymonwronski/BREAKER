@@ -39,6 +39,63 @@ type StateMap = Readonly<Record<string, ReconciledNodeState>>
  * Derivation
  * ========================================================================== */
 
+function compareHlc(a: HybridLogicalClock, b: HybridLogicalClock): number {
+  return a.wallTimeMs - b.wallTimeMs || a.logicalCounter - b.logicalCounter || a.actorId - b.actorId
+}
+
+interface DispatchedEntry {
+  readonly placement: InterventionPlacement
+  readonly dispatchHlc: HybridLogicalClock | null
+}
+
+function buildDispatchedEntries(
+  instance: AdministrativeInstance,
+  events: readonly BreakerEvent[],
+  reconciledStates: StateMap,
+  assets: readonly EmergencyAsset[] = DEFAULT_EMERGENCY_ASSETS,
+): readonly DispatchedEntry[] {
+  const assetById = new Map(assets.map((a) => [a.id, a]))
+
+  // Map "(nodeNumericId):(numericAssetId)" -> latest decoded ETA + HLC of DISPATCH_INTERVENTION
+  const latestByKey = new Map<string, { etaMinutes: number; hlc: HybridLogicalClock }>()
+  for (const ev of events) {
+    if (ev.eventType !== 'DISPATCH_INTERVENTION') continue
+    const { numericAssetId, etaMinutes } = decodeDispatchMeta(ev.payloadMeta)
+    const key = `${ev.nodeNumericId}:${numericAssetId}`
+    const prev = latestByKey.get(key)
+    if (!prev || compareHlc(ev.hlc, prev.hlc) >= 0) {
+      latestByKey.set(key, { etaMinutes, hlc: ev.hlc })
+    }
+  }
+
+  const entries: DispatchedEntry[] = []
+  for (const node of instance.nodes) {
+    const state = reconciledStates[node.id]
+    if (!state || state.dispatchedAssetIds.length === 0) continue
+
+    for (const assetId of state.dispatchedAssetIds) {
+      const asset = assetById.get(assetId)
+      if (!asset) continue
+      const decoded = latestByKey.get(`${node.numericId}:${asset.numericAssetId}`)
+      entries.push({
+        placement: {
+          assetId: asset.id,
+          assetName: asset.name,
+          targetNodeId: node.id,
+          targetNodeName: node.name,
+          providesResource: asset.providesResource,
+          addedBufferMinutes: asset.addedBufferMinutes,
+          etaMinutes: decoded?.etaMinutes ?? asset.etaMinutes,
+          arrivalMarginMinutes: 0,
+        },
+        dispatchHlc: decoded?.hlc ?? null,
+      })
+    }
+  }
+
+  return entries
+}
+
 /**
  * Reconstructs active `InterventionPlacement[]` from `DISPATCH_INTERVENTION`
  * events + `ReconciledNodeState.dispatchedAssetIds` (NOTES §1.3) so dispatched
@@ -51,47 +108,7 @@ export function buildDispatchedPlacements(
   reconciledStates: StateMap,
   assets: readonly EmergencyAsset[] = DEFAULT_EMERGENCY_ASSETS,
 ): readonly InterventionPlacement[] {
-  const assetById = new Map(assets.map((a) => [a.id, a]))
-
-  // Map "(nodeNumericId):(numericAssetId)" -> latest decoded ETA minutes
-  const latestEtaByKey = new Map<string, { etaMinutes: number; wallTimeMs: number; counter: number }>()
-  for (const ev of events) {
-    if (ev.eventType !== 'DISPATCH_INTERVENTION') continue
-    const { numericAssetId, etaMinutes } = decodeDispatchMeta(ev.payloadMeta)
-    const key = `${ev.nodeNumericId}:${numericAssetId}`
-    const prev = latestEtaByKey.get(key)
-    if (
-      !prev ||
-      ev.hlc.wallTimeMs > prev.wallTimeMs ||
-      (ev.hlc.wallTimeMs === prev.wallTimeMs && ev.hlc.logicalCounter >= prev.counter)
-    ) {
-      latestEtaByKey.set(key, { etaMinutes, wallTimeMs: ev.hlc.wallTimeMs, counter: ev.hlc.logicalCounter })
-    }
-  }
-
-  const placements: InterventionPlacement[] = []
-  for (const node of instance.nodes) {
-    const state = reconciledStates[node.id]
-    if (!state || state.dispatchedAssetIds.length === 0) continue
-
-    for (const assetId of state.dispatchedAssetIds) {
-      const asset = assetById.get(assetId)
-      if (!asset) continue
-      const decoded = latestEtaByKey.get(`${node.numericId}:${asset.numericAssetId}`)
-      placements.push({
-        assetId: asset.id,
-        assetName: asset.name,
-        targetNodeId: node.id,
-        targetNodeName: node.name,
-        providesResource: asset.providesResource,
-        addedBufferMinutes: asset.addedBufferMinutes,
-        etaMinutes: decoded?.etaMinutes ?? asset.etaMinutes,
-        arrivalMarginMinutes: 0,
-      })
-    }
-  }
-
-  return placements
+  return buildDispatchedEntries(instance, events, reconciledStates, assets).map((entry) => entry.placement)
 }
 
 /**
@@ -173,16 +190,73 @@ export function deriveBreakerState(params: {
   } = params
 
   // NOTES §1.4: pass active fleet so dispatchedAssetIds resolve to real asset IDs
-  const reconciledStates = reconcileEventLog(instance.nodes, events, assets)
+  const rawReconciledStates = reconcileEventLog(instance.nodes, events, assets)
 
   const conflicts: DisputedNodeState[] = []
   for (const node of instance.nodes) {
-    const dispute = reconciledStates[node.id]?.dispute
+    const dispute = rawReconciledStates[node.id]?.dispute
     if (dispute) conflicts.push(dispute)
   }
 
-  // NOTES §1.3: rebuild placements from DISPATCH_INTERVENTION events so dispatches calm cascade
-  const committed = buildDispatchedPlacements(instance, events, reconciledStates, assets)
+  // NOTES §1.3 + auto-recall on repair: keep a dispatched placement active ONLY if the target node
+  // still needs support without dispatches AND no node on its causal chain received a grid repair
+  // (`status === 'UP' && bufferMinutes === 0`, NOT crew hookup `bufferMinutes > 0`) after the dispatch.
+  const rawCommitted = buildDispatchedEntries(instance, events, rawReconciledStates, assets)
+  const baselineWithoutDispatches = simulateCascade(instance, {
+    horizonMinutes,
+    evaluatedAtMinute: 0,
+    reconciledStates: rawReconciledStates,
+    hypotheticalPlacements: [],
+  })
+
+  const nodeIdByNumeric = new Map(instance.nodes.map((n) => [n.numericId, n.id]))
+  const latestRepairHlcByNodeId = new Map<string, HybridLogicalClock>()
+  for (const ev of events) {
+    if (ev.eventType === 'DISPATCH_INTERVENTION') continue
+    if (ev.status !== 'UP' || ev.bufferMinutes !== 0) continue
+    const nodeId = nodeIdByNumeric.get(ev.nodeNumericId)
+    if (!nodeId) continue
+    const prev = latestRepairHlcByNodeId.get(nodeId)
+    if (!prev || compareHlc(ev.hlc, prev) > 0) {
+      latestRepairHlcByNodeId.set(nodeId, ev.hlc)
+    }
+  }
+
+  const committed: InterventionPlacement[] = []
+  for (const { placement, dispatchHlc } of rawCommitted) {
+    const forecast = baselineWithoutDispatches.nodeForecasts[placement.targetNodeId]
+    if (!forecast || (forecast.failsAtMinute === null && forecast.statusAtZero === 'UP')) {
+      continue
+    }
+    if (dispatchHlc !== null) {
+      const chainIds = new Set<string>([...forecast.causalChain, placement.targetNodeId])
+      let repairedAfterDispatch = false
+      for (const chainId of chainIds) {
+        const repairHlc = latestRepairHlcByNodeId.get(chainId)
+        if (repairHlc && compareHlc(repairHlc, dispatchHlc) > 0) {
+          repairedAfterDispatch = true
+          break
+        }
+      }
+      if (repairedAfterDispatch) continue
+    }
+    committed.push(placement)
+  }
+
+  // Mirror recalled assets back into `reconciledStates.dispatchedAssetIds` so re-dispatching on a
+  // future outage is never blocked by an already-recalled DISPATCH_INTERVENTION.
+  const activeAssetsByNodeId = new Map<string, string[]>()
+  for (const p of committed) {
+    const list = activeAssetsByNodeId.get(p.targetNodeId)
+    if (list) list.push(p.assetId)
+    else activeAssetsByNodeId.set(p.targetNodeId, [p.assetId])
+  }
+  const reconciledStates: Record<string, ReconciledNodeState> = {}
+  for (const [nodeId, state] of Object.entries(rawReconciledStates)) {
+    const activeIds = activeAssetsByNodeId.get(nodeId) ?? []
+    reconciledStates[nodeId] =
+      activeIds.length === state.dispatchedAssetIds.length ? state : { ...state, dispatchedAssetIds: activeIds }
+  }
 
   const window = { horizonMinutes, evaluatedAtMinute: scrubberMinute, zoneFilter }
   const simulationResult = simulateCascade(instance, { ...window, reconciledStates, hypotheticalPlacements: committed })

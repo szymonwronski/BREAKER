@@ -77,12 +77,12 @@ function MobileHqGuard({ onBypass }: { readonly onBypass: () => void }) {
         {inRouter ? (
           <Link to="/field" data-component="MobileGuardFieldLink" className={ctaClass}>
             <PixelIcon name="arrow" size={14} />
-            → Otwórz terminal brygady (/field)
+            Otwórz terminal brygady (/field)
           </Link>
         ) : (
           <a href="/field" data-component="MobileGuardFieldLink" className={ctaClass}>
             <PixelIcon name="arrow" size={14} />
-            → Otwórz terminal brygady (/field)
+            Otwórz terminal brygady (/field)
           </a>
         )}
 
@@ -101,11 +101,13 @@ function MobileHqGuard({ onBypass }: { readonly onBypass: () => void }) {
 
 /** `/hq`: top bar, map with the 4 h scrubber, right rail. One page; the screen is derived from state. */
 export function HQPage() {
-  const { simulationResult } = useBreakerSync()
+  const { simulationResult, dispatchedPlacements, optimalPlan } = useBreakerSync()
   const activeDrawer = useUiStore((s) => s.activeDrawer)
   const isPlanOpen = useUiStore((s) => s.isPlanOpen)
   const selectedNodeId = useUiStore((s) => s.selectedNodeId)
   const setActiveDrawer = useUiStore((s) => s.setActiveDrawer)
+  const setIsPlanOpen = useUiStore((s) => s.setIsPlanOpen)
+  const setIsHoveringIntervention = useUiStore((s) => s.setIsHoveringIntervention)
 
   const [narrowViewport, setNarrowViewport] = useState(isViewportNarrow)
   const [bypassMobileGuard, setBypassMobileGuard] = useState(false)
@@ -116,6 +118,14 @@ export function HQPage() {
     window.addEventListener('resize', check)
     return () => window.removeEventListener('resize', check)
   }, [])
+
+  // Auto-close InterventionPlan when an outage is repaired and nothing remains dispatched or planned.
+  useEffect(() => {
+    if (isPlanOpen && dispatchedPlacements.length === 0 && optimalPlan.placements.length === 0) {
+      setIsPlanOpen(false)
+      setIsHoveringIntervention(false)
+    }
+  }, [isPlanOpen, dispatchedPlacements.length, optimalPlan.placements.length, setIsPlanOpen, setIsHoveringIntervention])
 
   if (narrowViewport && !bypassMobileGuard) {
     return <MobileHqGuard onBypass={() => setBypassMobileGuard(true)} />

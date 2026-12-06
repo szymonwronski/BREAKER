@@ -435,6 +435,69 @@ function fakeRelayManager(extra: Partial<SyncTransportOptions> = {}) {
 }
 
 describe('relay edge cases (fake socket)', () => {
+  test('when navigator.onLine is false, relay socket is never opened until browser online event fires (AC-01)', async () => {
+    const origNavigator = globalThis.navigator
+    const origWindow = globalThis.window
+    let onlineFlag = false
+    const listeners = new Map<string, Set<() => void>>()
+    const fakeWindow = {
+      addEventListener(type: string, fn: () => void) {
+        if (!listeners.has(type)) listeners.set(type, new Set())
+        listeners.get(type)!.add(fn)
+      },
+      removeEventListener(type: string, fn: () => void) {
+        listeners.get(type)?.delete(fn)
+      },
+    }
+
+    Object.defineProperty(globalThis, 'navigator', {
+      configurable: true,
+      value: { get onLine() { return onlineFlag } },
+    })
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: fakeWindow,
+    })
+
+    let socketOpens = 0
+    const created: FakeSocket[] = []
+    try {
+      const m = manager({
+        db: routeDb('hq'),
+        role: 'HQ',
+        relayUrl: 'wss://relay.example.com',
+        createBroadcastChannel: null,
+        createWebSocket: (url) => {
+          socketOpens += 1
+          const sock = new FakeSocket(url)
+          created.push(sock)
+          return sock
+        },
+      })
+
+      await m.start()
+      expect(socketOpens).toBe(0)
+      expect(m.getSnapshot().relayState).toBe('OFFLINE')
+
+      // Coming back online triggers connection cleanly
+      onlineFlag = true
+      for (const fn of listeners.get('online') ?? []) fn()
+      expect(socketOpens).toBe(1)
+      expect(m.getSnapshot().relayState).toBe('CONNECTING')
+      created[0]!.open()
+      expect(m.getSnapshot().relayState).toBe('OPEN')
+
+      // Going physically offline closes socket without backoff retries
+      onlineFlag = false
+      for (const fn of listeners.get('offline') ?? []) fn()
+      expect(m.getSnapshot().relayState).toBe('OFFLINE')
+      expect(socketOpens).toBe(1)
+    } finally {
+      Object.defineProperty(globalThis, 'navigator', { configurable: true, value: origNavigator })
+      Object.defineProperty(globalThis, 'window', { configurable: true, value: origWindow })
+    }
+  })
+
   test('exponential reconnect, reset after a successful open, none while offline', async () => {
     const { m, sockets, timers } = fakeRelayManager()
     await m.start()

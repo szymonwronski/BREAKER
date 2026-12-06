@@ -16,9 +16,10 @@ const rtl = await import('@testing-library/react')
 const { useUiStore } = await import('../../store/useUiStore.ts')
 const { createMemoryStore, createMemoryBreakerSync } = await import('../memoryBreakerSync.ts')
 const { applyDemoUi, demoScenario, parseDemoStep } = await import('../demoScenario.ts')
-const { createBreakerSync, roleForPath } = await import('../createBreakerSync.ts')
+const { RELAY_SESSION_STORAGE_KEY, createBreakerSync, resolveRelayUrl, roleForPath } = await import('../createBreakerSync.ts')
 const { BreakerSyncProvider } = await import('../BreakerSyncProvider.tsx')
 const { useBreakerSync } = await import('../useBreakerSync.ts')
+const { buildMapModel } = await import('../../hq/map/mapModel.ts')
 
 type Store = ReturnType<typeof createMemoryStore>
 type Step = Parameters<typeof demoScenario>[0]
@@ -346,6 +347,7 @@ describe('provider and factory', () => {
   })
 
   test('the factory picks the implementation from the URL', () => {
+    sessionStorage.removeItem(RELAY_SESSION_STORAGE_KEY)
     const at = (pathname: string, search = '') => createBreakerSync({ protocol: 'https:', hostname: 'localhost', pathname, search })
     expect(['/', '/hq', '/field', '/field/node/2', '/fieldwork'].map(roleForPath)).toEqual(['HQ', 'HQ', 'FIELD', 'FIELD', 'HQ'])
     expect(at('/hq').kind).toBe('dexie')
@@ -353,5 +355,83 @@ describe('provider and factory', () => {
     expect(at('/field', '?mem=1').kind).toBe('memory')
     expect(at('/hq', '?step=6').kind).toBe('memory')
     expect(useUiStore.getState().activeDrawer).toBe('CONFLICT')
+  })
+
+  test('resolveRelayUrl respects priority order and persists ?relay=wss://... in sessionStorage', () => {
+    sessionStorage.removeItem(RELAY_SESSION_STORAGE_KEY)
+    const loc = (pathname: string, search = '') => ({ protocol: 'https:', hostname: 'breaker.local', pathname, search })
+
+    // 1) Explicit option wins over everything
+    expect(resolveRelayUrl(loc('/hq', '?relay=wss://query.example'), { relayUrl: 'ws://explicit:8787' })).toBe('ws://explicit:8787')
+    expect(resolveRelayUrl(loc('/hq', '?relay=wss://query.example'), { relayUrl: null })).toBeNull()
+
+    // 2) ?relay=wss://... persists in sessionStorage across /field -> /field/node/2 -> /hq
+    expect(resolveRelayUrl(loc('/field', '?relay=wss://relay.example.com'))).toBe('wss://relay.example.com')
+    expect(sessionStorage.getItem(RELAY_SESSION_STORAGE_KEY)).toBe('wss://relay.example.com')
+    expect(resolveRelayUrl(loc('/field/node/2'))).toBe('wss://relay.example.com')
+    expect(resolveRelayUrl(loc('/hq'))).toBe('wss://relay.example.com')
+
+    // 3) ?relay=0 / ?relay=off clears sessionStorage and disables relay
+    expect(resolveRelayUrl(loc('/hq', '?relay=0'))).toBeNull()
+    expect(sessionStorage.getItem(RELAY_SESSION_STORAGE_KEY)).toBeNull()
+    resolveRelayUrl(loc('/hq', '?relay=ws://temp.example:8787'))
+    expect(resolveRelayUrl(loc('/hq', '?relay=off'))).toBeNull()
+    expect(sessionStorage.getItem(RELAY_SESSION_STORAGE_KEY)).toBeNull()
+
+    // 4) ?relay=1 resolves defaultRelayUrl(location)
+    expect(resolveRelayUrl(loc('/hq', '?relay=1'))).toBe('wss://breaker.local:8787')
+    sessionStorage.removeItem(RELAY_SESSION_STORAGE_KEY)
+
+    // 5) Env VITE_RELAY_URL fallback
+    expect(resolveRelayUrl(loc('/hq'), { envRelayUrl: 'wss://env-relay.example.com' })).toBe('wss://env-relay.example.com')
+    expect(resolveRelayUrl(loc('/hq'), { envRelayUrl: '' })).toBeNull()
+  })
+
+  test('auto-recall of dispatched assets on grid repair without resurrecting on a new outage (and keeping crew hookup active)', async () => {
+    let clockMs = Date.parse('2026-12-06T10:00:00Z')
+    const store = createMemoryStore({ role: 'HQ', now: () => (clockMs += 1000) })
+
+    // 1) GPZ DOWN -> dispatchPlan (2 assets active)
+    await store.actions.reportNodeStatus({ nodeId: 'gpz-praga-polnoc', status: 'DOWN', bufferMinutes: 0 })
+    const plan1 = view(store).optimalPlan
+    expect(plan1.placements).toHaveLength(2)
+    await store.actions.dispatchPlan(plan1)
+    expect(view(store).dispatchedPlacements).toHaveLength(2)
+    expect(view(store).simulationResult.commsBlackoutHorizonMinute).toBeNull()
+
+    // 2) Crew confirms hookup (UP with bufferMinutes: 360) while GPZ is STILL DOWN -> assets stay active!
+    await store.actions.reportNodeStatus({
+      nodeId: PUMP,
+      status: 'UP',
+      bufferMinutes: 360,
+      requestedResource: 'NONE',
+      actorId: 102,
+    })
+    expect(view(store).dispatchedPlacements).toHaveLength(2)
+
+    // 3) Grid repaired: GPZ UP (bufferMinutes: 0) -> dispatchedPlacements clears to [], map returns to nominal
+    await store.actions.reportNodeStatus({ nodeId: 'gpz-praga-polnoc', status: 'UP', bufferMinutes: 0 })
+    const afterRepair = view(store)
+    expect(afterRepair.dispatchedPlacements).toHaveLength(0)
+    expect(afterRepair.simulationResult.commsBlackoutHorizonMinute).toBeNull()
+    expect(afterRepair.simulationResult.urgencyQueue).toHaveLength(0)
+    const mapAfterRepair = buildMapModel({
+      ...afterRepair,
+      scrubberMinute: 0,
+      isHoveringIntervention: false,
+      selectedNodeId: null,
+    })
+    expect(mapAfterRepair.state).toBe('nominal')
+
+    // 4) Second outage: GPZ DOWN again -> old dispatched assets DO NOT resurrect; solver recommends fresh plan
+    await store.actions.reportNodeStatus({ nodeId: 'gpz-praga-polnoc', status: 'DOWN', bufferMinutes: 0 })
+    const afterSecondOutage = view(store)
+    expect(afterSecondOutage.dispatchedPlacements).toHaveLength(0)
+    expect(afterSecondOutage.optimalPlan.placements.length).toBeGreaterThan(0)
+
+    // And re-dispatching the fresh plan succeeds cleanly!
+    const redispatched = await store.actions.dispatchPlan(afterSecondOutage.optimalPlan)
+    expect(redispatched.length).toBeGreaterThan(0)
+    expect(view(store).dispatchedPlacements.length).toBe(redispatched.length)
   })
 })

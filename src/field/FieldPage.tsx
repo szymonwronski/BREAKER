@@ -193,12 +193,35 @@ export function FieldPage({
   }
 
   const outboxCount = outboxEvents.length
-  const outboxState = outboxCount > 0 ? 'queued' : telemetry.simulatedOffline ? 'idle' : 'synced'
-  const outboxLabel = telemetry.simulatedOffline
-    ? `Offline · ${outboxCount} × ${PACKET_BYTE_LENGTH} B`
-    : outboxCount > 0
-      ? `Online · ${outboxCount} × ${PACKET_BYTE_LENGTH} B`
-      : 'Zsynchronizowano'
+  const relayState = telemetry.relayState
+  let outboxState: 'offline' | 'queued' | 'live' | 'connecting' | 'local'
+  let outboxLabel: string
+  let outboxTextTone: string
+  let outboxDotTone: string
+  let outboxTitle: string | undefined
+
+  if (telemetry.simulatedOffline) {
+    outboxState = outboxCount > 0 ? 'queued' : 'offline'
+    outboxLabel = `OFFLINE · ${outboxCount}×${PACKET_BYTE_LENGTH} B`
+    outboxTextTone = 'text-alert'
+    outboxDotTone = 'bg-alert'
+  } else if (relayState === 'OPEN') {
+    outboxState = outboxCount > 0 ? 'queued' : 'live'
+    outboxLabel = outboxCount > 0 ? `ONLINE · ${outboxCount}×${PACKET_BYTE_LENGTH} B` : 'ONLINE · SYNC'
+    outboxTextTone = 'text-rescue'
+    outboxDotTone = 'bg-rescue'
+  } else if (relayState === 'CONNECTING' || relayState === 'BACKOFF') {
+    outboxState = 'connecting'
+    outboxLabel = 'ŁĄCZENIE...'
+    outboxTextTone = 'text-text-3'
+    outboxDotTone = 'bg-text-3'
+  } else {
+    outboxState = outboxCount > 0 ? 'queued' : 'local'
+    outboxLabel = outboxCount > 0 ? `ONLINE · ${outboxCount}×${PACKET_BYTE_LENGTH} B` : 'ONLINE · LOKALNIE'
+    outboxTextTone = 'text-text-2'
+    outboxDotTone = 'bg-text'
+    outboxTitle = 'Tryb lokalny (karty tej przeglądarki). Połącz relay dla synchronizacji między urządzeniami.'
+  }
 
   return (
     <main
@@ -247,14 +270,12 @@ export function FieldPage({
             <span
               data-component="OutboxStatus"
               data-state={outboxState}
-              className="brk-tag inline-flex items-center gap-1.5 text-[11px] whitespace-nowrap text-text-2"
+              title={outboxTitle}
+              className={cx('brk-tag inline-flex items-center gap-1.5 text-[11px] whitespace-nowrap', outboxTextTone)}
             >
               <span
                 aria-hidden="true"
-                className={cx(
-                  'block size-1.5 flex-none',
-                  outboxState === 'synced' ? 'bg-rescue' : 'bg-text',
-                )}
+                className={cx('block size-1.5 flex-none', outboxDotTone)}
               />
               {outboxLabel}
             </span>

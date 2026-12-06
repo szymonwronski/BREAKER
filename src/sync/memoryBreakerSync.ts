@@ -300,10 +300,15 @@ export function createMemoryStore(options: MemoryStoreOptions = {}): MemoryBreak
     },
 
     async dispatchPlan(plan, actorId = HQ_ACTOR_ID) {
+      const currentStates = deriveBreakerState({
+        instance: snapshot.instance,
+        events: snapshot.events,
+        assets,
+      }).reconciledStates
       const encoded = buildDispatchEvents({
         plan,
         instance: snapshot.instance,
-        reconciledStates: reconciled(),
+        reconciledStates: currentStates,
         assets,
         nextHlc: () => nextHlc(actorId),
       })
