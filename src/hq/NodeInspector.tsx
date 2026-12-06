@@ -227,7 +227,7 @@ export function SimulateNodeFailureButton({ target }: { target: InfrastructureNo
       meta={`[ ${label.toUpperCase()} ]`}
       onClick={() => void actions.reportNodeStatus({ nodeId: target.id, status: 'DOWN', bufferMinutes: 0 })}
     >
-      Symuluj awarię węzła · 0m
+      Symuluj awarię · 0m
     </Switch>
   )
 }

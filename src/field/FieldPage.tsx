@@ -146,13 +146,8 @@ export function FieldPage({
   const confirmedSet = useMemo(() => new Set(confirmedMissions), [confirmedMissions])
 
   const activePlacements = useMemo(
-    () =>
-      dispatchedPlacements.filter(
-        (placement) =>
-          !confirmedSet.has(missionKey(placement)) &&
-          reconciledStates[placement.targetNodeId]?.effectiveStatus !== 'UP',
-      ),
-    [dispatchedPlacements, confirmedSet, reconciledStates],
+    () => dispatchedPlacements.filter((placement) => !confirmedSet.has(missionKey(placement))),
+    [dispatchedPlacements, confirmedSet],
   )
 
   const primaryMission = useMemo(() => {
