@@ -240,6 +240,7 @@ export function buildReportEvent(
     nodeNumericId: node.numericId,
     status: params.status,
     requestedResource: params.requestedResource ?? 'NONE',
+    ...(params.requestedResources ? { requestedResources: params.requestedResources } : {}),
     bufferMinutes: params.bufferMinutes,
     parentHash: parentHashOverride ?? reconciledStates[node.id]?.latestHeadHash ?? 0,
     hlc,

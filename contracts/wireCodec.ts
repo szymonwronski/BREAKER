@@ -48,6 +48,52 @@ const RESOURCE_LIST: readonly RequestedResource[] = [
   'REPAIR_CREW',
 ];
 
+/** Requestable resources in priority order; bit `i` of a request set is `REQUESTABLE_RESOURCES[i]`. */
+export const REQUESTABLE_RESOURCES = [
+  'MOBILE_GENERATOR',
+  'DIESEL_FUEL',
+  'WATER_TANKER',
+  'REPAIR_CREW',
+] as const satisfies readonly RequestedResource[];
+
+export type RequestableResource = (typeof REQUESTABLE_RESOURCES)[number];
+
+const REQUEST_SET_BITS = (1 << REQUESTABLE_RESOURCES.length) - 1;
+
+/**
+ * Packs a facility's full list of needs into one frame. A `STATUS_REPORT` / `RESOURCE_REQUEST`
+ * carries the most urgent need in `requestedResource` (what old readers and the 19-char radio code
+ * see) and, only when there are two or more, the whole set as a bitmask in `payloadMeta`
+ * (bit i = `REQUESTABLE_RESOURCES[i]`). A single need keeps `payloadMeta = 0`, so those frames are
+ * byte-identical to protocol v1 frames written before request sets existed.
+ */
+export function encodeRequestSet(resources: readonly RequestedResource[]): {
+  readonly requestedResource: RequestedResource;
+  readonly payloadMeta: number;
+} {
+  const present = REQUESTABLE_RESOURCES.filter((r) => resources.includes(r));
+  if (present.length === 0) return { requestedResource: 'NONE', payloadMeta: 0 };
+  const mask = present.reduce((bits, r) => bits | (1 << REQUESTABLE_RESOURCES.indexOf(r)), 0);
+  return { requestedResource: present[0]!, payloadMeta: present.length >= 2 ? mask : 0 };
+}
+
+/**
+ * Every need a frame carries, in priority order (`[]` for none). Only `STATUS_REPORT` and
+ * `RESOURCE_REQUEST` read the `payloadMeta` bitmask (other event types use that field for asset or
+ * hash metadata); a `payloadMeta` with bits outside the set is not a request set and is ignored.
+ */
+export function decodeRequestSet(
+  event: Pick<BreakerEvent, 'eventType' | 'requestedResource' | 'payloadMeta'>
+): readonly RequestableResource[] {
+  let mask = 0;
+  const idx = REQUESTABLE_RESOURCES.indexOf(event.requestedResource as RequestableResource);
+  if (idx >= 0) mask |= 1 << idx;
+  const isRequestCarrier = event.eventType === 'STATUS_REPORT' || event.eventType === 'RESOURCE_REQUEST';
+  const meta = event.payloadMeta >>> 0;
+  if (isRequestCarrier && (meta & ~REQUEST_SET_BITS) === 0) mask |= meta;
+  return REQUESTABLE_RESOURCES.filter((_, i) => (mask & (1 << i)) !== 0);
+}
+
 /** Deterministic IEEE 802.3 CRC-32 lookup table (zero dependencies). */
 const CRC32_TABLE = (() => {
   const table = new Uint32Array(256);

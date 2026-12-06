@@ -13,6 +13,7 @@ import {
   STATUS_SEVERITY,
   computeCrc16Ccitt,
   decodeEventFromBytes,
+  decodeRequestSet,
   decodeVoiceRadioCode,
   encodeBatchToBytes,
   encodeVoiceRadioCode,
@@ -321,6 +322,10 @@ export function radioCodeForEvent(event: BreakerEvent): RadioCodeResult {
   const warnings: string[] = []
   if (event.bufferMinutes > RADIO_MAX_VALUE) {
     warnings.push(`Bufor ${event.bufferMinutes} min obcięty do ${RADIO_MAX_VALUE} min w kodzie radiowym.`)
+  }
+  const needs = decodeRequestSet(event)
+  if (needs.length > 1) {
+    warnings.push(`Kod radiowy przekaże tylko 1 z ${needs.length} potrzeb (najpilniejszą) — pełna lista w kodzie QR.`)
   }
   const code = encodeVoiceRadioCode(event)
   const heardAtHq = decodeVoiceRadioCode(code).status
